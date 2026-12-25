@@ -7,7 +7,7 @@
  *   input() additionally reads boolean brake and switchWeapon.
  *   snapshot planes gain weapon ('homing' default | 'straight'),
  *   snapshot missiles gain kind ('homing' default | 'straight').
- *   brake overrides thrust and adds 4/s drag.
+ *   brake overrides thrust and uses 0.4/s drag.
  *   switchWeapon toggles the weapon on a false->true rising edge only.
  *   One active missile per pilot across both kinds.
  *   Straight missiles: great circle via advance, 900/s, no steering, 5s,
@@ -412,7 +412,7 @@ test('homing locks only enemies, never allies', () => {
 /* brake                                                                */
 /* ------------------------------------------------------------------ */
 
-test('brake overrides thrust and adds 4/s drag', () => {
+test('brake overrides thrust and uses 0.4/s drag', () => {
   function toMax() {
     const w = A.create(false, 0);
     const id = A.join(w, 'p', 0);
@@ -432,8 +432,8 @@ test('brake overrides thrust and adds 4/s drag', () => {
   A.step(brake.w, 1);
   const vBrake = planeSnap(brake.w, brake.id).speed;
 
-  assert.ok(vCoast > 40, 'coasting from max keeps some speed, got ' + vCoast);
-  assert.ok(vBrake < 40, 'brake decelerates hard, got ' + vBrake);
+  assert.ok(Math.abs(vCoast-390*Math.exp(-.06))<1e-5, 'coasting from max keeps some speed, got ' + vCoast);
+  assert.ok(Math.abs(vBrake-390*Math.exp(-.4))<1e-5, 'brake matches former coast, got ' + vBrake);
   assert.ok(vBrake < vCoast, 'brake is stronger than coasting');
 });
 

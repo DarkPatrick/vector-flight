@@ -216,8 +216,9 @@ test('coasting retains momentum and slows gradually', () => {
   const v0 = speedAfter(w, id, dt, 5);
   assert.ok(v0 > 200, 'should be near max before coasting, got ' + v0);
   const vEnd = speedAfter(w, id, dt, Math.ceil(2.5 / dt));
-  assert.ok(vEnd > 125 && vEnd < 160, 'coast speed after 2.5s: ' + vEnd);
-  assert.equal(speedAfter(w,id,dt,60*8),0);
+  assert.ok(Math.abs(vEnd-v0*Math.exp(-.06*2.5))<1e-5, 'coast speed after 2.5s: ' + vEnd);
+  assert.ok(speedAfter(w,id,dt,60*8)>200);
+  assert.equal(speedAfter(w,id,dt,60*52),0);
 });
 
 test('positions wrap on the longitude seam', () => {

@@ -521,8 +521,10 @@ assert.ok(typeof api.snapshot === 'function');
   assert.ok(vFast > 200, 'built up speed before coasting, got ' + vFast);
   api.input(w, id, { thrust: false });
   for (let i = 0; i < Math.ceil(2.5 * 60); i++) api.step(w, 1 / 60);
-  near(speedOf(p),vFast*Math.exp(-1),1e-5,'coasting drag over 2.5s');
+  near(speedOf(p),vFast*Math.exp(-.06*2.5),1e-5,'coasting drag over 2.5s');
   api.step(w,8);
+  near(speedOf(p),vFast*Math.exp(-.06*10.5),1e-5,"extended coast");
+  for(let i=0;i<60;i++)api.step(w,1);
   assert.equal(speedOf(p),0);
 }
 

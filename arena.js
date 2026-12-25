@@ -29,7 +29,7 @@ const MAX_ENTITIES = 10;      // hard ceiling: humans + bots
 const MAX_HUMANS = 10;        // 11th human is rejected
 const MAX_HP = 15;
 
-const COAST_DRAG = 0.4;
+const COAST_DRAG = 0.06;       // gentle passive drag while coasting (no input)
 const LAUNCH_INTERVAL = 2;
 const TURN_RATE = 4;          // rad/s
 const THRUST_ACCEL = 820;     // arc units/s^2
@@ -45,7 +45,7 @@ const MISSILE_TURN_RATE = 1.65; // rad/s
 const MISSILE_TURN_SPEED_LOSS = 0.10; // fraction of speed lost at full turn
 const MISSILE_LIFETIME = 5;   // s (both kinds)
 
-const BRAKE_DRAG = 4.0;       // extra 1/s drag while braking (overrides thrust)
+const BRAKE_DRAG = 0.4;        // total 1/s drag while braking (replaces DRAG, overrides thrust)
 
 const DIRECT_HIT_RADIUS = 22;
 const SPLASH_RADIUS = 105;
@@ -849,6 +849,7 @@ function respawn(world, p) {
   p.respawnAt = 0;
   p.safeUntil=world.time+2;
   p.passUntil=0;
+  p.nextDodge=0;
   p.blockedSince = null;
   p.flankUntil = 0;
   removeMissileByOwner(world,p.id);
@@ -887,8 +888,10 @@ function movePlane(p, dt, factor, planets) {
     p.vy += Math.sin(p.a) * THRUST_ACCEL * dt;
   }
 
-  const drag = driving || braking ? DRAG : COAST_DRAG;
-  const damp = Math.exp(-(drag + (turning ? TURN_DRAG : 0) + (braking ? BRAKE_DRAG : 0)) * dt);
+  // Brake is a total drag: it replaces the powered drag and suppresses thrust.
+  // Coasting keeps only the gentle passive drag. Turning drag is added on top.
+  const drag = braking ? BRAKE_DRAG : driving ? DRAG : COAST_DRAG;
+  const damp = Math.exp(-(drag + (turning ? TURN_DRAG : 0)) * dt);
   p.vx *= damp;
   p.vy *= damp;
 
@@ -978,11 +981,11 @@ function botShouldDetonate(world,bot) {
 // Transport the other pilot's velocity to this ship's frame and predict
 // closest approach. Choose a consistent passing side in a head-on encounter.
 function avoidTraffic(world,bot,k){
-  let risk=null,soonest=1.15;
+  let risk=null,soonest=1.5;
   for(const other of world.planes){
     if(other===bot||other.dead)continue;
     const r=relative(bot,other);
-    if(r.d>900)continue;
+    if(r.d>1200)continue;
     const angle=r.a+Math.PI-relative(other,bot).a;
     const c=Math.cos(angle),s=Math.sin(angle);
     const vx=c*other.vx-s*other.vy-bot.vx;
@@ -992,20 +995,41 @@ function avoidTraffic(world,bot,k){
     if(t<0||t>=soonest||t===0&&r.d>68)continue;
     if(world.time+t<Math.max(bot.safeUntil||0,other.safeUntil||0))continue;
     const miss=Math.hypot(x+t*vx,y+t*vy);
-    if(miss>65)continue;
-    const cross=x*vy-y*vx;
-    const side=Math.abs(cross)<3?1:cross>0?-1:1;
+    if(miss>80)continue;
     soonest=t;
-    risk={angle:r.a+side*1.8};
-  }
-  if(risk){
-    bot.passAngle=risk.angle;bot.passUntil=world.time+.28;
+    risk=other;
   }
   if(!risk && !(bot.passUntil>world.time))return false;
-  const turn=normAngle(bot.passAngle-bot.a);
-  k.left=turn<-.035;k.right=turn>.035;
-  k.brake=Math.abs(turn)>1.65 || (bot.speed>180 && Math.abs(turn)>.85);
-  k.thrust=!k.brake;
+  if(risk && !(world.time<bot.nextDodge && risk.id===bot.yieldTo)){
+    // Try both powered turns and a braking turn against the projected course.
+    // The other pilot may not yield. Prefer passing right in a symmetric tie.
+    const path=[],other={...risk},dt=.06;
+    for(let i=0;i<Math.ceil(Math.min(1.5,soonest+.3)/dt);i++){
+      advance(other,Math.hypot(other.vx,other.vy)*dt,Math.atan2(other.vy,other.vx));
+      path.push({x:other.x,y:other.y});
+    }
+    // Two bots on opposing courses both yield to their own right.
+    const opposing=risk.bot && Math.cos(relative(bot,risk).a-bot.a)>.8 &&
+      Math.cos(relative(risk,bot).a-risk.a)>.8;
+    let best=-Infinity;
+    for(const braking of [false,true])for(const right of [true,false]){
+      const ship={...bot,keys:{right,left:!right,thrust:!braking,brake:braking}};
+      let clearance=Infinity;
+      for(const point of path){
+        movePlane(ship,dt,shields.active(bot,world.time) ? .7 : 1,null);
+        clearance=Math.min(clearance,relative(ship,point).d);
+      }
+      const score=clearance+(right?(opposing?25:1):0);
+      if(score>best){
+        best=score;bot.passRight=right;bot.passBrake=braking;
+      }
+    }
+    bot.yieldTo=risk.id;
+    bot.nextDodge=world.time+.16;
+    bot.passUntil=world.time+0.28;
+  }
+  k.right=bot.passRight;k.left=!k.right;
+  k.brake=bot.passBrake;k.thrust=!k.brake;
   return true;
 }
 
@@ -1044,16 +1068,16 @@ function botThink(world, bot) {
     const r=relative(bot,o), gap=r.d-(o.extent||o.r)-38;
     const closing=bot.vx*Math.cos(r.a)+bot.vy*Math.sin(r.a);
     const inward=pull.x*Math.cos(r.a)+pull.y*Math.sin(r.a);
-    if(inward>75 && gap<140+Math.max(0,closing)*.65){
+    if(inward>60 && gap<160+Math.max(0,closing)*1.25){
       const turn=normAngle(Math.atan2(-pull.y,-pull.x)-bot.a);
       k.left=turn<-.04;k.right=turn>.04;
-      k.brake=Math.abs(turn)>1.05;k.thrust=!k.brake;
+      k.brake=bot.speed<90 && Math.abs(turn)>1.05;k.thrust=!k.brake;
       return k;
     }
     // Begin a tangential escape before braking distance runs out.
-    if(gap>Math.max(50,closing*.68+Math.max(0,inward)*.16)||closing<0)continue;
+    if(gap>Math.max(50,closing*1.45+Math.max(0,inward)*.32)||closing<0)continue;
     const turn=normAngle(r.a+Math.PI-bot.a);
-    k.left=turn<0;k.right=!k.left;k.brake=Math.abs(turn)>.85;k.thrust=!k.brake;
+    k.left=turn<0;k.right=!k.left;k.brake=bot.speed<90 && Math.abs(turn)>.85;k.thrust=!k.brake;
     return k;
   }
   if(avoidTraffic(world,bot,k))return k;
@@ -1289,7 +1313,3 @@ function snapshot(world) {
 const api = { flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else if (typeof window !== 'undefined') window.VectorArena = api;
-
-
-
-

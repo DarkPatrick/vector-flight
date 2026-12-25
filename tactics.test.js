@@ -63,3 +63,18 @@ for(const allyNearby of [false,true]){
  assert.equal(w.missiles.length,0)
 }
 console.log('Near miss, ally exclusion, held trigger and effect expiry OK')
+
+// High inertia leaves too little room for a brake-only dodge.
+for(const a of [Math.PI, Math.PI*.75]){
+ const w=A.create(false,0)
+ A.join(w,'bot',0); A.join(w,'pilot',0)
+ const [p,q]=w.planes
+ Object.assign(p,{bot:true,x:848,y:0,a:0,vx:380,vy:0,speed:380,nextLaunch:99})
+ Object.assign(q,{x:1000-152*Math.cos(a),y:-152*Math.sin(a),a,
+   vx:380*Math.cos(a),vy:380*Math.sin(a),speed:380,nextLaunch:99})
+ q.keys.thrust=true
+ for(let i=0;i<60;i++){
+   A.step(w,1/30)
+   assert.ok(!p.dead && !q.dead,'avoid crossing pilot at '+a)
+ }
+}
