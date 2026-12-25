@@ -1,0 +1,4 @@
+.githooks/* text eol=lf
+.github/workflows/* text eol=lf
+docs/* text eol=lf
+tools/* text eol=lf

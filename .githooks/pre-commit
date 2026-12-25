@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+# Use Git's index so a partial commit never includes unstaged game code.
+git diff --cached --quiet -- '*.js' index.html docs/overlay.json docs/map.html tools/map.cjs && exit 0
+git diff --quiet -- docs/map.html tools/map.cjs || {
+  echo "Stage or stash edits to docs/map.html and tools/map.cjs before refreshing the map." >&2
+  exit 1
+}
+node tools/map.cjs --staged
+git add -- docs/map.html

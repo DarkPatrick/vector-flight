@@ -1,0 +1,54 @@
+name: Refresh code map
+on:
+  push:
+    branches: [main]
+    paths:
+      - '*.js'
+      - 'index.html'
+      - 'docs/overlay.json'
+      - 'docs/map.html'
+      - 'tools/map.cjs'
+      - '.github/workflows/code-map.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: code-map-main
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch main in the repository's object format
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          format=sha1
+          if [ "${#GITHUB_SHA}" = 64 ]; then format=sha256; fi
+          git init -b main --object-format="$format"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git -c credential.helper='!gh auth git-credential' fetch --depth=1 origin refs/heads/main
+          git checkout -B main FETCH_HEAD
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Rebuild and validate
+        run: |
+          node tools/map.cjs
+          node tools/map.cjs --check
+      - name: Commit only an updated page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet -- docs/map.html && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- docs/map.html
+          git commit -m 'Обновить карту игры' -- docs/map.html
+          git -c credential.helper='!gh auth git-credential' push origin HEAD:main
