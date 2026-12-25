@@ -1,0 +1,5 @@
+const fs=require('node:fs'),{execFileSync}=require('node:child_process')
+const files=fs.readdirSync('.').filter(f=>f.endsWith('.test.js')).sort()
+if(!files.length)throw Error('Missing tests')
+for(const file of files)execFileSync(process.execPath,[file],{stdio:'inherit'})
+console.log(files.length+' suites passed')

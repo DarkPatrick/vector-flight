@@ -1,0 +1,356 @@
+'use strict';
+
+/**
+ * bases.js — neutral and team surface defenses on the arena sphere.
+ *
+ * Exports: populate(w), tick(w, dt), impact(w, m), blast(w, m)
+ *
+ * Operator contract (per substep, after arena.join):
+ *   populate(w)   once, builds w.planets (9 spaced disks with rim bases)
+ *   tick(w, dt)   updates shields, runs base salvos into w.missiles
+ *   ram(w, p)    resolve hull contact with bases and terrain
+ *   impact(w, m)  boolean: did the missile touch a structure? caller explodes
+ *   blast(w, m)   damage pass, called on every explosion BEFORE removal
+ *
+ * Only arena.relative / arena.advance are used for spherical math.
+ * w.missiles is shared with arena.js; bases only ever push entries.
+ */
+
+(function () {
+  const arena = (typeof module !== 'undefined' && module.exports)
+    ? require('./arena.js')
+    : (typeof window !== 'undefined' ? window.VectorArena : null);
+
+  const TWO_PI = Math.PI * 2;
+  const HALF_PI = Math.PI / 2;
+
+  const PLANET_COUNT = 9;
+  const PLANET_R_MIN = 130;
+  const PLANET_R_MAX = 200;
+  const fields=typeof module==='object'?require('./fields'):window.VectorFields;
+  const terrain=typeof module==='object'?require('./terrain.js'):window.VectorTerrain;
+  const PLANET_GAP = 1250;          // min center-to-center separation
+  const PLANET_AVOID_PLANES = 850; // keep centers away from starting planes
+  const BASE_MIN = 4;
+  const BASE_MAX = 6;
+  const BASE_HP = 200;
+  const BASE_RADIUS = 26;
+  const BASE_RANGE = 850;
+  const BASE_COOLDOWN = 6;
+  const match=typeof module==='object'?require('./match'):window.VectorMatch;
+  const HOMING_SPEED = 555;
+  const STRAIGHT_SPEED = 900;
+  const STRAIGHT_RANGE = 700;      // "predictable close" band
+  const BLAST_DIRECT = 32;
+  const BLAST_DIRECT_DMG = 50;
+  const BLAST_SPLASH = 105;
+  const BLAST_SPLASH_DMG = 20;
+  const RETRIES = 240;
+
+  /* ---------------------------------------------------------------- */
+  /* small helpers                                                      */
+  /* ---------------------------------------------------------------- */
+
+  function rel(from, to) {
+    return arena.relative(from, to);
+  }
+
+  function normAngle(a) {
+    if (!isFinite(a)) return 0;
+    a = a % TWO_PI;
+    if (a > Math.PI) a -= TWO_PI;
+    if (a < -Math.PI) a += TWO_PI;
+    return a;
+  }
+
+  function clampY(y, R) {
+    const lim = HALF_PI * R;
+    if (y > lim) return lim;
+    if (y < -lim) return -lim;
+    return y;
+  }
+
+  function alive(o) {
+    return !!o && !o.dead && o.hp > 0;
+  }
+
+  function randPoint(R) {
+    const x = Math.random() * TWO_PI * R;
+    const y = -R * Math.asin(2 * Math.random() - 1);
+    return { x: x, y: clampY(y, R) };
+  }
+
+  /** point at arc distance d from (x,y) along bearing a */
+  function offset(x, y, d, a) {
+    const p = { x: x, y: y, a: 0 };
+    arena.advance(p, d, a);
+    return { x: p.x, y: p.y };
+  }
+
+  function damage(target, amount) {
+    if (!alive(target)) return;
+    target.hp -= amount;
+    if (target.hp < 0) target.hp = 0;
+  }
+
+  const rounds=typeof module==='object'?require('./ordnance'):window.VectorOrdnance;
+
+  /* ---------------------------------------------------------------- */
+  /* populate                                                           */
+  /* ---------------------------------------------------------------- */
+
+  function populate(w) {
+    if (!w) return w;
+    const R = arena.R;
+    if (typeof w.nextBaseId !== 'number' || !isFinite(w.nextBaseId)) w.nextBaseId = -1;
+    if (!Array.isArray(w.missiles)) w.missiles = [];
+
+    const planes = Array.isArray(w.planes) ? w.planes : [];
+    const planets = [];
+
+    for (let i = 0; i < PLANET_COUNT; i++) {
+      let best = null;
+      let bestScore = -1;
+      for (let attempt = 0; attempt < RETRIES; attempt++) {
+        const cand = randPoint(R);
+        const r = PLANET_R_MIN + Math.random() * (PLANET_R_MAX - PLANET_R_MIN);
+
+        let minGap = Infinity;
+        for (const other of planets) {
+          const d = rel(cand, other).d;
+          if (d < minGap) minGap = d;
+        }
+        let minPlane = Infinity;
+        for (const p of planes) {
+          if (p.dead) continue;
+          const d = rel(cand, p).d;
+          if (d < minPlane) minPlane = d;
+        }
+
+        const ok = minGap >= PLANET_GAP &&
+                   minPlane >= PLANET_AVOID_PLANES;
+        if (ok) { best = { c: cand, r: r }; break; }
+
+        const score = Math.min(minGap / PLANET_GAP, 1) + Math.min(minPlane / PLANET_AVOID_PLANES, 1);
+        if (score > bestScore) { bestScore = score; best = { c: cand, r: r }; }
+      }
+      if (!best) continue;
+
+      const planet = {
+        id: planets.length + 1,
+        x: best.c.x,
+        y: best.c.y,
+        r: best.r,
+        dead: false,
+        bases: []
+      };
+
+      const n = BASE_MIN + Math.floor(Math.random() * (BASE_MAX - BASE_MIN + 1));
+      const phase = Math.random() * TWO_PI;
+      for (let b = 0; b < n; b++) {
+        const bearing = phase + (b / n) * TWO_PI;
+        const pos = offset(planet.x, planet.y, planet.r, bearing);
+        planet.bases.push({
+          id: w.nextBaseId--,
+          planet: planet.id,
+          x: pos.x,
+          y: pos.y,
+          hp: BASE_HP,
+          maxHp: BASE_HP,
+          dead: false,
+          nextFire: (w.time || 0) + (b / n) * BASE_COOLDOWN + (planets.length % 3) * 0.7
+        });
+      }
+      planet.team=w.teams?planets.length%3:0;
+      fields.recharge(planet,w.time);
+      terrain.init(planet);
+      planets.push(planet);
+    }
+
+    w.planets = planets;
+    return w;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* tick: field recovery + base salvos                                 */
+  /* ---------------------------------------------------------------- */
+
+  function ram(w,p){
+    for(const pl of w.planets||[]){
+      if(pl.dead||rel(pl,p).d>(pl.extent||pl.r)+40)continue;
+      for(const b of pl.bases)if(alive(b)&&rel(b,p).d<=BASE_RADIUS+10){
+        damage(b,15);fields.recharge(pl,w.time);return true;
+      }
+      for(let i=0;i<9;i++){
+        const point=i?offset(p.x,p.y,10,i*Math.PI/4):p;
+        if(!terrain.solid(pl,point))continue;
+        terrain.carve(pl,point,24*Math.sqrt(1.5));return true;
+      }
+    }
+    return false;
+  }
+
+  /** nearest living plane inside range and above the base's local horizon */
+  function pickTarget(w, base, pl) {
+    let best = null;
+    let bestD = Infinity;
+    for (const p of w.planes) {
+      if (!p || p.dead || p.hp <= 0) continue;
+      if(w.time<p.safeUntil || (pl.team && pl.team===p.team))continue;
+      const r = rel(base, p);
+      if (r.d > BASE_RANGE || r.d >= bestD) continue;
+      if (Math.cos(r.a-rel(base,pl).a)>0) continue; // far hemisphere: shot would cross the planet
+      bestD = r.d;
+      best = p;
+    }
+    return best;
+  }
+
+  /** projected intercept point for a straight salvo */
+  function leadPoint(base, target, speed) {
+    const p = { x: target.x, y: target.y, a: target.a, vx: target.vx || 0, vy: target.vy || 0 };
+    let t = 0;
+    for (let i = 0; i < 3; i++) {
+      t = Math.min(1.2, rel(base, p).d / speed);
+      p.x = target.x; p.y = target.y; p.a = target.a;
+      p.vx = target.vx || 0; p.vy = target.vy || 0;
+      const sp = Math.hypot(p.vx, p.vy);
+      if (sp > 1) arena.advance(p, sp * t, Math.atan2(p.vy, p.vx));
+    }
+    return p;
+  }
+
+  /** close + aligned enough that a fixed-heading shot can connect */
+  function predictable(base, target, directA, leadA, d) {
+    if (d > STRAIGHT_RANGE) return false;
+    const tol = Math.max(0.06, Math.atan2(BASE_RADIUS + 12, d));
+    return Math.abs(normAngle(leadA - directA)) < tol;
+  }
+
+  function fireSalvo(w, base, target, pl) {
+    if(pl.id==null)pl.id=w.planets.indexOf(pl)+1;
+    const muzzle=offset(base.x,base.y,10,rel(base,pl).a+Math.PI);
+    if (!Array.isArray(w.missiles)) w.missiles = [];
+    const direct = rel(muzzle, target);
+    const lead = leadPoint(base, target, STRAIGHT_SPEED);
+    const leadRel = rel(muzzle, lead);
+    const straight = predictable(base, target, direct.a, leadRel.a, direct.d);
+    const kind = straight ? 'straight' : 'homing';
+    const speed = straight ? STRAIGHT_SPEED : HOMING_SPEED;
+    // Aim the two guns at opposite edges of the target silhouette.
+    const tubes=match.tubes(base,pl,arena);
+    for(const [i,tube] of tubes.entries()){
+      const center=straight?lead:target;
+      const side=rel(center,base).a+(i?-1:1)*Math.PI/2;
+      const aim=offset(center.x,center.y,6,side);
+      w.missiles.push({
+        id: w.nextMissileId++,
+        owner: base.id, launchPlanet:pl.id, exited:false,
+        lane:i?6:-6,
+        x: tube.x,
+        y: tube.y,
+        a: rel(tube,aim).a,
+        age: 0,
+        turn: 0,
+        aim: straight ? aim : null,
+        kind: kind,
+        speed: speed
+      });
+    }
+    base.nextFire = (w.time || 0) + BASE_COOLDOWN;
+  }
+
+  function fireBases(w) {
+    const now = w.time || 0;
+    for (const pl of w.planets) {
+      if (pl.dead || !Array.isArray(pl.bases)) continue;
+      for (const base of pl.bases) {
+        if (!alive(base)) continue;
+        if (typeof base.nextFire !== 'number') base.nextFire = now;
+        if (now + 1e-9 < base.nextFire) continue;
+        const target = pickTarget(w, base, pl);
+        if (!target) continue; // no shot: keep the salvo ready
+        fireSalvo(w, base, target, pl);
+      }
+    }
+  }
+
+  function tick(w, dt) {
+    if (!w || !Array.isArray(w.planets) || !Array.isArray(w.planes)) return w;
+    const d = Number(dt);
+    if (!isFinite(d) || d <= 0) return w;
+    for(const pl of w.planets){
+      if(pl.dead)continue;
+      terrain.settle(pl,d);
+      fields.recharge(pl,w.time);
+      if(pl.shield>0)continue;
+      for(const b of pl.bases){
+        if(!alive(b)||w.time<b.ready)continue;
+        if(w.missiles?.some(m=>{
+          const r=rel(m,b);
+          return m.owner!==b.id && r.d<240 && Math.cos(m.a-r.a)>.8;
+        }))fields.activate(b,w.time);
+      }
+    }
+    fireBases(w);
+    return w;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* impact / blast                                                     */
+  /* ---------------------------------------------------------------- */
+
+  function impact(w, m, flight=m) {
+    if (!w || !m || !Array.isArray(w.planets)) return false;
+    for (const pl of w.planets) {
+      if (pl.dead) continue;
+      if(rounds.blocked(flight,pl,rel(pl,m).d))return true;
+      if (rel(pl,m).d>(pl.extent||pl.r)+30) continue;
+      if (Array.isArray(pl.bases)) {
+        for (const b of pl.bases) {
+          if (!alive(b)) continue;
+          if(b.id===m.owner && m.age<.12)continue;
+          if (rel(m, b).d <= BASE_RADIUS) return true;
+        }
+      }
+      if (terrain.solid(pl,m)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Explosion damage, applied once per structure before the missile is
+   * removed. Only the launch field permits outbound fire.
+   */
+  function blast(w, m) {
+    if (!w || !m || !Array.isArray(w.planets)) return w;
+    for (const pl of w.planets) {
+      if (pl.dead) continue;
+      if(pl.shield>0 && !(m.launchPlanet!=null && m.launchPlanet===pl.id && !m.exited)){
+        if(rel(pl,m).d<=pl.r+52+1e-6)fields.intercept(pl,w.time);
+        continue;
+      }
+
+      if (Array.isArray(pl.bases)) {
+        for (const b of pl.bases) {
+          if (!alive(b)) continue;
+          const d = rel(m, b).d;
+          if(d<=BLAST_SPLASH && fields.absorb(b,w.time))continue;
+          if (d <= BLAST_DIRECT) damage(b, BLAST_DIRECT_DMG);
+          else if (d <= BLAST_SPLASH) damage(b, BLAST_SPLASH_DMG);
+        }
+      }
+
+      if(rel(m,pl).d<(pl.extent||pl.r)+26)terrain.carve(pl,m);
+      if(!pl.bases.some(alive))fields.recharge(pl,w.time);
+    }
+    return w;
+  }
+
+  const api = { ram, populate: populate, tick: tick, impact: impact, blast: blast };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else if (typeof window !== 'undefined') window.VectorBases = api;
+})();
+
+
+
