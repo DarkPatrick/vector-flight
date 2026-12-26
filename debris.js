@@ -138,31 +138,36 @@
     // The centroid can fall in empty space inside an irregular fragment.
     // If the same pieces keep circling it, close the nearest gap instead.
     if(stick){
-      g.stalled=g.parts===comps.length ? g.stalled+1 : 0;
+      // Count lack of progress, not frames elapsed since a split.
+      const spread=comps.reduce((sum,c)=>sum+c.size*Math.hypot(
+        c.sumCol/c.size-sumColAll/countAll,c.sumRow/c.size-sumRowAll/countAll),0);
+      if(g.parts!==comps.length||spread<g.closest-.001){
+        g.closest=spread;g.stalled=0;
+      }else g.stalled++;
       g.parts=comps.length;
     }
     if(stick && comps.length>1 && g.stalled>=4){
-      const small=comps.reduce((a,b)=>a.size<b.size?a:b);
-      let best=Infinity,dx=0,dy=0,target=null;
-      for(const i of small.cells)for(const other of comps){
-        if(other===small)continue;
-        for(const j of other.cells){
-          const x=j%n-i%n,y=Math.floor(j/n)-Math.floor(i/n);
-          const d=Math.abs(x)+Math.abs(y);
-          if(d<best){best=d;dx=x;dy=y;target=other}
+      // Grow a wavefront from every fragment. Where fronts meet, record
+      // the closest pair of source cells for each side in O(grid area).
+      const origin=new Int32Array(total).fill(-1),queue=new Int32Array(total);
+      let head=0,tail=0;
+      for(const c of comps)for(const i of c.cells){origin[i]=i;queue[tail++]=i}
+      while(head<tail){
+        const i=queue[head++],a=origin[i],part=comps[compOf[a]];
+        for(const j of [i-1,i+1,i-n,i+n]){
+          if(j<0||j>=total||Math.abs(i%n-j%n)>1)continue;
+          const b=origin[j];
+          if(b<0){origin[j]=a;queue[tail++]=j;continue}
+          if(compOf[b]===part.id)continue;
+          const dx=b%n-a%n,dy=Math.floor(b/n)-Math.floor(a/n);
+          const distance=Math.abs(dx)+Math.abs(dy);
+          if(distance<(part.nearest??Infinity)){
+            part.nearest=distance;part.dx=dx;part.dy=dy;
+          }
         }
       }
-      const axes=[[Math.sign(dx),0],[0,Math.sign(dy)]];
-      if(Math.abs(dy)>Math.abs(dx))axes.reverse();
-      outer:for(const part of [small,target])for(const axis of axes){
-        const sign=part===small?1:-1;
-        const x=sign*axis[0],y=sign*axis[1];
-        if(!(x||y)||!canMove(part,x,y,n,compOf))continue;
-        applyMove(part,x,y,n,cells,compOf,pos);
-        g.revision++;
-        break outer;
-      }
-    }else if (comps.length > 1) {
+    }
+    if (comps.length > 1) {
       /* fixed overall centroid from original occupancy */
       const overallCol = sumColAll / countAll;
       const overallRow = sumRowAll / countAll;
@@ -184,8 +189,8 @@
         }))continue;
         const cx = comp.sumCol / comp.size;
         const cy = comp.sumRow / comp.size;
-        const dx = overallCol - cx;
-        const dy = overallRow - cy;
+        const dx = comp.dx ?? (overallCol - cx);
+        const dy = comp.dy ?? (overallRow - cy);
         const absDx = Math.abs(dx), absDy = Math.abs(dy);
 
         /* cardinal order: largest absolute delta first, x wins ties */

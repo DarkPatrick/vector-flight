@@ -277,7 +277,7 @@
           const aim=leadPoint(tube,target,1500);
           (w.tracers??=[]).push({...tube,gun:true,owner:base.id,launchPlanet:pl.id,
             a:rel(tube,aim).a,age:0,speed:1500});
-          base.nextGun=(base.nextGun>now-dt?base.nextGun:now)+.5;
+          base.nextGun=(base.nextGun>now-dt?base.nextGun:now)+arena.GUN_INTERVAL;
         }
         if(now+1e-9>=base.nextFire)fireSalvo(w,base,target,pl);
       }
@@ -371,7 +371,7 @@
           const d = rel(m, b).d;
           if(drill){
             if(d<=BASE_RADIUS)damage(b,2*BLAST_DIRECT_DMG);
-            else if(m.underground&&d<=315)damage(b,2*BLAST_SPLASH_DMG);
+            else if(m.underground&&d<=arena.DRILL_RADIUS)damage(b,2*BLAST_SPLASH_DMG);
             continue;
           }
           if(d<=BLAST_SPLASH && fields.absorb(b,w.time))continue;
@@ -380,7 +380,7 @@
         }
       }
 
-      if(drill){if(m.underground&&terrain.solid(pl,m))terrain.carve(pl,m,315)}
+      if(drill){if(m.underground&&terrain.solid(pl,m))terrain.carve(pl,m,arena.DRILL_RADIUS)}
       else if(rel(m,pl).d<(pl.extent||pl.r)+26)terrain.carve(pl,m);
       if(!pl.bases.some(alive))fields.recharge(pl,w.time);
     }

@@ -70,3 +70,19 @@ assert.equal(failures,0);assert.equal(limit,0)
  B.tick({planets:[pl],planes:[],time:1000,missiles:[]},.1)
  assert.equal(pl.shield,0)
 }
+
+// A long approach does not mean a stall. All four quadrants move each tick.
+{
+ const D=require('./debris'),pl={x:0,y:0,r:800,bases:[]}
+ const g=T.init(pl),h=(g.n-1)/2
+ for(let i=0;i<g.cells.length;i++){
+   if(Math.abs(i%g.n-h)<15||Math.abs(Math.floor(i/g.n)-h)<15)g.cells[i]=0
+ }
+ const mass=g.cells.reduce((sum,v)=>sum+v,0)
+ for(let tick=0;tick<10;tick++){
+   const map=D.step(g,true)
+   assert.equal(g.parts,4)
+   assert.equal(map.filter((j,i)=>j>=0&&j!==i).length,mass)
+   assert.equal(g.cells.reduce((sum,v)=>sum+v,0),mass)
+ }
+}

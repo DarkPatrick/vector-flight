@@ -12,11 +12,11 @@ function scene(){
  Object.assign(q,{x:180,y:0,a:0})
  A.input(w,id,{gun:true})
  A.step(w,1)
- assert.equal(q.hp,1496)
+ assert.equal(q.hp,1490)
  assert.equal(w.explosions.length,0)
  A.input(w,id,{gun:false})
  A.step(w,.5)
- assert.equal(q.hp,1496)
+ assert.equal(q.hp,1490)
 }
 {
  const {w,id}=scene()
@@ -53,6 +53,17 @@ for(const intercept of [false,true]){
  assert.equal(pl.ground.count,count)
  assert(Math.abs(w.missiles[0].fuse-4.24)<.06)
  A.step(w,.8)
- assert.equal(w.explosions.find(e=>e.radius===315)?.radius,315)
- assert(pl.ground.count<count-7000)
+ assert.equal(w.explosions.find(e=>e.radius===157.5)?.radius,157.5)
+ assert(count-pl.ground.count>2000 && count-pl.ground.count<2300)
+}
+
+{
+ const base={id:-1,x:800,y:0,hp:20000,nextFire:99}
+ const pl={x:0,y:0,r:800,id:1,bases:[base]}
+ const w={planes:[{x:1400,y:0,hp:1500}],time:0,planets:[pl],missiles:[]}
+ for(let i=0;i<60;i++){
+   w.time=i/60
+   B.tick(w,1/60)
+   assert.equal(w.tracers.length,1+Math.floor(i/12))
+ }
 }

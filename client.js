@@ -458,12 +458,20 @@
     const g=body.ground;
     let cache=terrainImages.get(g);
     if(!cache || cache.revision!==g.revision){
-      const tile=document.createElement('canvas'),len=g.n*g.size;
-      tile.width=tile.height=len;
+      const tile=cache?.tile||document.createElement('canvas'),len=g.n*g.size;
+      if(!cache)tile.width=tile.height=len;
+      const previous=cache?.cells;
       const c=tile.getContext('2d'),mid=(g.n-1)/2;
       const hue=[214,19,265,165,334,193,35,245,177][(body.id-1)%9];
       for(let i=0;i<g.cells.length;i++){
-        if(!g.cells[i])continue;
+        // Lighting depends only on local coordinates and four adjacent cells.
+        if(previous && previous[i]===g.cells[i] && (!g.cells[i] ||
+          (previous[i-1]===g.cells[i-1] && previous[i+1]===g.cells[i+1] &&
+           previous[i-g.n]===g.cells[i-g.n] && previous[i+g.n]===g.cells[i+g.n])))continue;
+        if(!g.cells[i]){
+          if(previous)c.clearRect((i%g.n)*g.size,Math.floor(i/g.n)*g.size,g.size,g.size);
+          continue;
+        }
         const col=i%g.n,row=Math.floor(i/g.n),a=(col-mid)*g.size/body.r,b=(row-mid)*g.size/body.r;
         const light=Math.sqrt(Math.max(0,1-a*a-b*b))*.72-.42*a-.48*b;
         const noise=Math.sin(i*728.13+body.id)*4+Math.sin(17*b+3*Math.sin(a*3))*3;
@@ -474,7 +482,7 @@
         c.fillRect(col*g.size,row*g.size,g.size,.7);
         c.fillRect(col*g.size,row*g.size,.7,g.size);
       }
-      cache={tile,revision:g.revision};terrainImages.set(g,cache);
+      cache={tile,revision:g.revision,cells:g.cells.slice()};terrainImages.set(g,cache);
     }
     ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
     ctx.rotate(heading(cam,{x:body.x,y:body.y,a:0}));
@@ -672,6 +680,48 @@
   }
 
   // Target selection is read-only. Only controls can issue fire commands.
+  // One solution per class. Keep the marker attached to a visible threat.
+  function drawGunSight(ctx,w,h,cam,snap,id){
+    const me=snap.planes.find(p=>p.id===id);
+    if(!me?.hp)return;
+    const course=heading(cam,me);
+    const visible=p=>Math.abs(p.x)<w/2-9 && Math.abs(p.y)<h/2-9;
+    ctx.save();ctx.translate(w/2,h/2);
+    for(const missile of [false,true]){
+      let best=null,score=Infinity;
+      for(const q of missile?snap.missiles:snap.planes){
+        if(missile){
+          if(q.owner===id || missileColor(snap,id,q)===COLORS.ally)continue;
+        }else if(!q.hp || q.grace>0 || teamColor(snap,id,q)!==COLORS.enemy)continue;
+        const now=project(cam,q);
+        if(!visible(now))continue;
+        const aim=window.VectorGunSight.lead(me,q,planet);
+        if(!aim)continue;
+        const mark=project(cam,aim);
+        const delta=Math.abs(Math.atan2(Math.sin(mark.bearing-course),Math.cos(mark.bearing-course)));
+        if(!visible(mark)||delta>Math.PI/3||mark.d<18)continue;
+        const rank=delta+mark.d/6000;
+        if(rank>=score)continue;
+        best={now,mark,aligned:mark.d*Math.sin(delta)<(missile?8:10)};
+        score=rank;
+      }
+      if(!best)continue;
+      const {now,mark,aligned}=best;
+      ctx.strokeStyle=aligned?'#74ffac':'#ffd166';
+      ctx.lineWidth=1;ctx.globalAlpha=.6;ctx.setLineDash([3,4]);
+      ctx.beginPath();ctx.moveTo(now.x,now.y);ctx.lineTo(mark.x,mark.y);ctx.stroke();
+      ctx.globalAlpha=1;ctx.setLineDash([]);ctx.lineWidth=1.6;
+      ctx.beginPath();
+      if(missile)ctx.rect(mark.x-6,mark.y-6,12,12);
+      else ctx.arc(mark.x,mark.y,8,0,Math.PI*2);
+      ctx.stroke();
+      ctx.fillStyle=ctx.strokeStyle;ctx.fillRect(mark.x-1,mark.y-1,2,2);
+      ctx.beginPath();ctx.moveTo(24*Math.cos(course),24*Math.sin(course));
+      ctx.lineTo(54*Math.cos(course),54*Math.sin(course));ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawSight(ctx,w,h,me,target,lock) {
     const pos = project(me,target);
     const straight = me.weapon === 'straight';
@@ -1086,6 +1136,7 @@
       state.view.lock=lock;
       if(touch)touch.classList.toggle('solution',!!lock?.fire);
       if(lock)drawSight(ctx,w,h,cam,state.snap.planes.find(p=>p.id===lock.id),lock);
+      drawGunSight(ctx,w,h,cam,state.snap,state.id);
       drawHud(ctx,w,h,state.snap,state.id,lock);
       drawRadar(ctx, w, h, state.snap, state.view, state.id);
       edgeArrows(ctx,w,h,state.snap,cam,lock,isTouch());

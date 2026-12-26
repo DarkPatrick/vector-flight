@@ -49,6 +49,8 @@ const BRAKE_DRAG = 0.4;        // total 1/s drag while braking (replaces DRAG, o
 
 const DIRECT_HIT_RADIUS = 22;
 const SPLASH_RADIUS = 105;
+const DRILL_RADIUS = SPLASH_RADIUS * 1.5;
+const GUN_INTERVAL = 1 / 5;
 const DIRECT_HIT_DAMAGE = 500;
 const SPLASH_DAMAGE = 300;
 
@@ -694,7 +696,7 @@ function hullTime(p,from,start,m,size){
 function explode(world, m, direct) {
   const drill=m.kind==='planetary';
   m.underground=drill && !!world.defenses?.buried?.(world,m);
-  const radius=drill?(m.underground?315:0):SPLASH_RADIUS;
+  const radius=drill?(m.underground?DRILL_RADIUS:0):SPLASH_RADIUS;
   if(world.defenses) world.defenses.blast(world,m);
   world.explosions.push({ x: m.x, y: m.y, radius, t: EXPLOSION_LIFETIME });
   for (const p of world.planes) {
@@ -1279,7 +1281,7 @@ function substep(world, dt) {
       }) : p.keys.gun;
     if(firing){
       (world.tracers??=[]).push({gun:true,owner:p.id,x:p.x,y:p.y,a:p.a,age:0,speed:1500});
-      p.nextGun=(p.nextGun>world.time-dt?p.nextGun:world.time)+.5;
+      p.nextGun=(p.nextGun>world.time-dt?p.nextGun:world.time)+GUN_INTERVAL;
     }
   }
 
@@ -1346,6 +1348,6 @@ function snapshot(world) {
   };
 }
 
-const api = { flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
+const api = { DRILL_RADIUS, GUN_INTERVAL, flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else if (typeof window !== 'undefined') window.VectorArena = api;
