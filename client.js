@@ -1123,8 +1123,9 @@
       world.defenses=window.VectorBases;
       world.sight=window.VectorSight;
       world.playerId=id;
-      A.addBoss(world);
+      const titan=A.addBoss(world);
       world.defenses.populate(world);
+      A.deployBoss(world,titan);
       state.world = world;
       state.id = id;
       state.view = createView();

@@ -3,7 +3,7 @@
 /**
  * bases.js — neutral and team surface defenses on the arena sphere.
  *
- * Exports: populate(w), tick(w, dt), impact(w, m), blast(w, m)
+ * Exports: populate(w), tick(w, dt), impact(w, m), blast(w, m), home(w, boss)
  *
  * Operator contract (per substep, after arena.join):
  *   populate(w)   once, builds w.planets (3 spaced disks with rim bases)
@@ -387,7 +387,57 @@
     return w;
   }
 
-  const api = { buried,hitGun,ram, populate: populate, tick: tick, impact: impact, blast: blast };
+  /* ---------------------------------------------------------------- */
+  /* home: which planet the Titan calls home                            */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * Eligible home candidate: a living, neutral planet that still holds at
+   * least one living base. Dead planets (dead flag, or hp when present),
+   * planets owned by a nonzero team, and planets with missing/empty bases
+   * are skipped. Nothing is read or written beyond these fields.
+   */
+  function planetOk(pl) {
+    if (!pl || pl.dead) return false;
+    if (typeof pl.hp === 'number' && !(pl.hp > 0)) return false;
+    if (pl.team) return false;
+    if (!Array.isArray(pl.bases)) return false;
+    return pl.bases.some(b => alive(b));
+  }
+
+  /**
+   * home(w, boss) -> the eligible planet object (caller's own reference),
+   * or null when no planet qualifies.
+   *
+   * Sticky: while boss.homeId names an eligible planet it wins outright, even
+   * when another eligible planet is nearer. Once that planet is gone (dead,
+   * team-owned, or every base destroyed) the sticky pick is dropped and the
+   * nearest eligible planet by rel(boss, pl).d is returned; ties keep the
+   * earlier planet.
+   *
+   * Pure: w.planets is never reordered, boss and planets are never written,
+   * and nothing is spawned or moved — that is the operator's job.
+   */
+  function home(w, boss) {
+    if (!w || !Array.isArray(w.planets)) return null;
+    const planets = w.planets;
+
+    if (boss && boss.homeId != null) {
+      const sticky = planets.find(pl => pl && pl.id === boss.homeId);
+      if (planetOk(sticky)) return sticky;
+    }
+
+    let best = null;
+    let bestD = Infinity;
+    for (const pl of planets) {
+      if (!planetOk(pl)) continue;
+      const d = rel(boss, pl).d;
+      if (d < bestD) { bestD = d; best = pl; }
+    }
+    return best;
+  }
+
+  const api = { buried,hitGun,ram, populate: populate, tick: tick, impact: impact, blast: blast, home: home };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof window !== 'undefined') window.VectorBases = api;
 })();

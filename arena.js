@@ -1096,6 +1096,55 @@ function avoidTraffic(world,bot,k){
   return true;
 }
 
+const PATROL_HEIGHT=350;
+
+// Start over a defended sector, keeping clear of the pilots' spawn points.
+function deployBoss(world,boss){
+  const home=world.defenses?.home?.(world,boss);
+  if(!home)return;
+  boss.homeId=home.id;
+  let best=-1;
+  for(const base of home.bases){
+    if(base.dead||base.hp<=0)continue;
+    const point={x:home.x,y:home.y};
+    advance(point,home.r+PATROL_HEIGHT,relative(home,base).a);
+    let room=Infinity;
+    for(const p of world.planes)if(p!==boss)room=Math.min(room,relative(point,p).d);
+    for(const pl of world.planets)if(pl!==home)room=Math.min(room,relative(point,pl).d-pl.r);
+    if(room<=best)continue;
+    best=room;boss.x=point.x;boss.y=point.y;
+  }
+  boss.a=normAngle(relative(boss,home).a+Math.PI/2);
+  boss.speed=500;boss.vx=500*Math.cos(boss.a);boss.vy=500*Math.sin(boss.a);
+}
+
+function patrol(world,bot,home,k){
+  const r=relative(bot,home),height=r.d-home.r;
+  if(bot.homeId!==home.id){
+    bot.homeId=home.id;
+    bot.orbitSign=Math.sin(bot.a-r.a)<0?-1:1;
+  }
+  // Estimate radial drift before steering back toward the patrol circle.
+  const approach=bot.vx*Math.cos(r.a)+bot.vy*Math.sin(r.a);
+  const correction=Math.max(-1.35,Math.min(1.35,(height-PATROL_HEIGHT-approach*.55)/320));
+  let course=r.a+(bot.orbitSign||1)*(Math.PI/2-correction);
+  const target=nearestEnemyTo(world,bot.x,bot.y,bot.id,820);
+  if(target){
+    const enemy=relative(bot,target);
+    const error=Math.abs(normAngle(enemy.a-bot.a));
+    if(height>270 && height<500 && relative(target,home).d<home.r+670){
+      course+=Math.max(-.38,Math.min(.38,normAngle(enemy.a-course)));
+    }
+    if(error<.65 && height>210){
+      bot.weapon=error<.1?'straight':'homing';
+      k.fire=true;
+    }
+  }
+  const turn=normAngle(course-bot.a);
+  k.left=turn<-.035;k.right=turn>.035;k.thrust=true;
+  return k;
+}
+
 function botThink(world, bot) {
   const k = {
     left: false, right: false, thrust: false, brake: false,
@@ -1152,6 +1201,8 @@ function botThink(world, bot) {
     return k;
   }
 
+  const home=bot.boss && world.defenses?.home?.(world,bot);
+  if(home)return patrol(world,bot,home,k);
   const target = nearestEnemyTo(world, bot.x, bot.y, bot.id, Infinity);
   for(const body of world.planets||[]){
     if(body.dead)continue;
@@ -1407,6 +1458,6 @@ function snapshot(world) {
   };
 }
 
-const api = { addBoss, DRILL_RADIUS, GUN_INTERVAL, flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
+const api = { deployBoss, addBoss, DRILL_RADIUS, GUN_INTERVAL, flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else if (typeof window !== 'undefined') window.VectorArena = api;
