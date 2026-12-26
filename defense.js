@@ -21,6 +21,7 @@
  */
 
 (function () {
+  const rounds=typeof module==='object'?require('./ordnance'):window.VectorOrdnance;
   const RANGE = 1400;         // arc units from the defended base
   const BASE_URGENT = 38;     // projected pass this close to the base is imminent
   const PLANET_CROSS = 10;    // projected pass inside pl.r + 10
@@ -103,8 +104,8 @@
       let tBand = Infinity;
 
       for (let i = 1; i <= steps; i++) {
-        adv(p, speed * Math.min(STEP,left-(i-1)*STEP), p.a);
-        const t = i * STEP;
+        const t=Math.min(left,i*STEP);
+        adv(p,rounds.forecast(m,t)-rounds.forecast(m,(i-1)*STEP),p.a);
         const db = num(rel(b, p).d, 0);
         const dp = num(rel(p, pl).d, 0);
         if (db < minD) minD = db;

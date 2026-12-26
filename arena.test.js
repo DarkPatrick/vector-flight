@@ -270,7 +270,7 @@ test('missile flies straight at ~555 and expires after ~5s', () => {
   const elapsed = steps * dt;
   assert.ok(elapsed > 4.5 && elapsed < 5.6, 'missile should expire around 5s, got ' + elapsed);
   const speed = traveled / elapsed;
-  assert.ok(speed > 554 && speed < 556, 'missile speed ~555, got ' + speed);
+  assert.ok(speed > 532 && speed < 537, 'missile average speed ~534, got ' + speed);
 });
 
 test('one active missile per pilot; held fire re-arms once gone', () => {

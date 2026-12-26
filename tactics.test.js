@@ -27,7 +27,7 @@ for(const type of ['straight','homing']){
  if(type==='straight')A.input(w,bot.id,{switchWeapon:true})
  A.step(w,1/60)
  A.input(w,bot.id,{fire:true})
- A.step(w,.1)
+ A.step(w,.19)
  assert.equal(ally.hp,0)
  assert.equal(bot.score,0)
  assert.equal(bot.hp,1500)

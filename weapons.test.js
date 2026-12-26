@@ -288,7 +288,7 @@ test('straight missile: 900/s great circle, no steering', () => {
 
   const m0 = missileOf(w, s);
   assert.ok(m0 && m0.kind === 'straight');
-  assert.ok(Math.abs(m0.speed - 900) < 20, 'straight speed ~900, got ' + m0.speed);
+  assert.ok(Math.abs(m0.speed - 485.8125) < .01, 'first tick speed, got ' + m0.speed);
 
   // no steering: an enemy off-axis must not bend the path
   const w2 = A.create(true, 0);

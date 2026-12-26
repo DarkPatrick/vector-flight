@@ -543,7 +543,7 @@ assert.ok(typeof api.snapshot === 'function');
   const m0 = s.missiles.find((m) => m.owner === id);
   assert.ok(m0, 'missile launched');
   assert.ok(Number.isFinite(m0.speed), 'snapshot missile exposes numeric speed');
-  near(m0.speed, MISSILE_SPEED, 1, 'missile launches at 555');
+  near(m0.speed, 299.584375, .01, 'first tick speed');
 
   let prev = { x: m0.x, y: m0.y };
   let travelled = 0;
@@ -563,9 +563,9 @@ assert.ok(typeof api.snapshot === 'function');
   const elapsed = steps / 60;
   assert.ok(elapsed > 4.5 && elapsed < 5.6, 'missile lifetime ~5s, got ' + elapsed);
   const avg = travelled / elapsed;
-  assert.ok(avg > MISSILE_SPEED - 5 && avg <= MISSILE_SPEED + 1, 'straight missile speed ~555, got ' + avg);
+  assert.ok(avg > 530 && avg < 538, 'average speed ~534, got ' + avg);
   assert.ok(maxSpeed <= MISSILE_SPEED + 1e-6, 'missile never exceeds 555');
-  assert.ok(minSpeed > MISSILE_SPEED - 5, 'straight missile does not slow down, got ' + minSpeed);
+  assert.ok(Math.abs(minSpeed-305.01875)<.01 && maxSpeed===MISSILE_SPEED, 'ramp through cruise, got ' + minSpeed);
 }
 
 {
@@ -582,7 +582,7 @@ assert.ok(typeof api.snapshot === 'function');
   let s = api.snapshot(w);
   const m0 = s.missiles.find((m) => m.owner === shooter);
   assert.ok(m0, 'missile launched at a nearby enemy');
-  near(m0.speed, MISSILE_SPEED, 1, 'launch speed 555');
+  near(m0.speed, 299.584375*(.9+.1*Math.exp(-4/60)), .1, 'first powered turn');
 
   let minSpeed = Infinity;
   let maxSpeed = 0;
@@ -594,7 +594,8 @@ assert.ok(typeof api.snapshot === 'function');
     if (!m) break;
     assert.ok(Number.isFinite(m.speed), 'missile speed numeric');
     assert.ok(m.speed <= MISSILE_SPEED + 1e-6, 'missile speed capped at 555, got ' + m.speed);
-    assert.ok(m.speed >= MISSILE_SPEED * 0.9 - 1e-6, 'missile slowdown capped at 10%, got ' + m.speed);
+    assert.ok(m.speed >= MISSILE_SPEED*(.53+.47*Math.min(1,m.motorTime/.8)) * 0.9 - 1e-6, 'missile slowdown capped at 10%, got ' + m.speed);
+    if(m.motorTime<.8)continue;
     minSpeed = Math.min(minSpeed, m.speed);
     maxSpeed = Math.max(maxSpeed, m.speed);
     if (maxSpeed - minSpeed > 3) sawTurn = true;

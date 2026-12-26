@@ -25,7 +25,7 @@ function scene(){
  A.input(w,id,{})
  A.step(w,.4)
  const m=w.missiles[0]
- assert.equal(m.speed,277.5)
+ assert(Math.abs(m.speed-277.5*(.53+.47*.41/.8))<1e-6)
  for(let i=1;i<=10;i++){
    w.tracers=[{x:m.x+12,y:0,a:Math.PI,owner:-1,gun:true,speed:1500,age:0}]
    A.step(w,.01)
@@ -42,16 +42,16 @@ for(const intercept of [false,true]){
  w.planets=[pl];w.defenses=B;T.init(pl)
  const count=pl.ground.count
  A.input(w,id,{fire:true});A.step(w,.01);A.input(w,id,{})
- A.step(w,1)
+ A.step(w,1.3)
  if(intercept){
    assert(!w.missiles.some(m=>m.owner===id))
    assert.equal(pl.shield,15)
    continue
  }
- A.step(w,2.6)
+ A.step(w,2.49)
  assert.equal(pl.shield,15)
  assert.equal(pl.ground.count,count)
- assert(Math.abs(w.missiles[0].fuse-3.74)<.02)
+ assert(Math.abs(w.missiles[0].fuse-3.93)<.02)
  A.step(w,.1)
  assert.equal(w.missiles.length,1)
  A.step(w,.06)

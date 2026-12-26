@@ -289,7 +289,7 @@ function rimSetup(seed) {
     assert.equal(m.age, 0, 'missile age starts at 0');
     assert.equal(m.turn, 0, 'missile turn starts at 0');
     assert.ok(m.kind === 'homing' || m.kind === 'straight', 'kind is homing|straight');
-    assert.ok(m.speed === 555 || m.speed === 900, 'speed is 555|900');
+    assert.ok(m.speed === (m.kind==='homing'?555:900)*.53, 'base launch velocity');
     assert.ok(typeof m.x === 'number' && typeof m.y === 'number', 'missile has position');
     assert.ok(typeof m.a === 'number', 'missile has heading');
   }

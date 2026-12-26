@@ -3,7 +3,7 @@
 /**
  * ordnance.js — straight missile course trim and one-way planet shields.
  *
- * Exports: steer, blocked
+ * Exports: steer, blocked, launch, distance
  *
  * No module state, no clock, no arena access and no allocation. Every bit of
  * persistence lives on the caller's objects, so both functions stay reentrant
@@ -21,6 +21,8 @@
   const TURN_RATE = 0.54;           // rad/s, largest correction per sample
   const TRIM_BUDGET = Math.PI / 6;  // rad, lifetime course budget (30 degrees)
   const SHIELD_MARGIN = 52;         // arc units above pl.r that count as outside
+  const GUN_PEAK = 1400;            // peak speed used for every gun-mode term
+  const RAMP = 0.8;                 // s, linear initial -> peak motor ramp
 
   function num(v, fallback) {
     const n = Number(v);
@@ -100,7 +102,72 @@
     return true;
   }
 
-  const api = { steer: steer, blocked: blocked };
+  /**
+   * Launch vector for a missile at heading p.a carrying inherited velocity.
+   *
+   * The aim component points along p.a with magnitude gun ? 1400 : peak * .53
+   * and the inherited velocity contributes .25 * (p.vx, p.vy). The inherited
+   * part is limited as a VECTOR: its length is capped at peak * .30 — with peak
+   * reading 1400 in gun mode, so the cap is 420 there — by scaling both
+   * components together, never by clamping each component on its own. A
+   * component-wise cap would let a diagonal carry reach .30 * peak * sqrt(2).
+   *
+   * Missing or non-finite p.a / p.vx / p.vy read as 0, so a bare {a} yields the
+   * pure aim vector and never NaN. Returns {speed, a}, a in radians.
+   */
+  function launch(p, peak, gun) {
+    const src = (p && typeof p === 'object') ? p : {};
+    const base = gun ? GUN_PEAK : num(peak, 0);
+    const a = num(src.a, 0);
+
+    const mag = gun ? GUN_PEAK : base * .53;
+    let vx = num(src.vx, 0) * .25;
+    let vy = num(src.vy, 0) * .25;
+
+    const cap = base * .30;
+    const len = Math.sqrt(vx * vx + vy * vy);
+    if (len > cap && len > 0) {
+      const k = cap / len;
+      vx *= k;
+      vy *= k;
+    }
+
+    const dx = mag * Math.cos(a) + vx;
+    const dy = mag * Math.sin(a) + vy;
+    return { speed: Math.sqrt(dx * dx + dy * dy), a: Math.atan2(dy, dx) };
+  }
+
+  /**
+   * Distance covered by a motor that ramps linearly from initial to peak.
+   *
+   * Speed climbs linearly from initial to peak over RAMP seconds and then
+   * cruises at peak, so the integral is initial*t + (peak-initial)*t^2/1.6 for
+   * t <= .8 and .4*(initial+peak) + peak*(t-.8) afterwards. Both branches agree
+   * exactly at t = .8, so the acceleration segment is never double-counted and
+   * the cruise leg starts from the true ramp total. Negative t reads as 0.
+   */
+  function distance(initial, peak, t) {
+    const v0 = num(initial, 0);
+    const v1 = num(peak, v0);
+    const time = num(t, 0);
+    if (!(time > 0)) return 0;
+    if (time <= RAMP) return v0 * time + (v1 - v0) * time * time / (2 * RAMP);
+    return RAMP * (v0 + v1) / 2 + v1 * (time - RAMP);
+  }
+
+  function flightTime(d,initial,peak){
+    const rampDistance=distance(initial,peak,RAMP);
+    if(d>=rampDistance)return RAMP+(d-rampDistance)/peak;
+    return 2*d/(initial+Math.sqrt(initial*initial+2*d*(peak-initial)/RAMP));
+  }
+
+  function forecast(m,t){
+    const age=m.motorTime||0;
+    if(m.initial==null||age>=RAMP)return m.speed*t;
+    return distance(m.initial,m.peak,age+t)-distance(m.initial,m.peak,age);
+  }
+
+  const api = { flightTime, forecast, steer: steer, blocked: blocked, launch: launch, distance: distance };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof window !== 'undefined') window.VectorOrdnance = api;

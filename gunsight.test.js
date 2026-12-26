@@ -13,7 +13,7 @@ const assert = require('node:assert/strict');
 const A = require('./arena.js');
 
 const CIRC = 2 * Math.PI * A.R;
-const BULLET = 1500;
+const BULLET = 1400;
 
 /* ---- load: must expose lead, and must load cleanly under Node ---- */
 
@@ -62,7 +62,7 @@ function assertSolutionShape(sol, from) {
   assert.equal(typeof sol.t, 'number');
   assert.ok(Number.isFinite(sol.x) && Number.isFinite(sol.y) && Number.isFinite(sol.t));
   assert.ok(sol.t >= 0 && sol.t <= 1 + 1e-9, 'intercept within 1s budget');
-  assert.ok(dist(from, sol) <= BULLET + 1e-6, 'intercept within 1500 range');
+  assert.ok(dist(from, sol) <= BULLET + 1e-6, 'intercept within 1400 range');
 }
 
 /* ---- 1. stationary target: exact straight-line lead ---- */
@@ -75,7 +75,7 @@ function assertSolutionShape(sol, from) {
   const sol = lead(from, target, A);
   assert.ok(sol, 'stationary target yields a solution');
   assertSolutionShape(sol, from);
-  assert.ok(Math.abs(sol.t - d / BULLET) < 1e-3, 't = d / 1500 for a stationary target');
+  assert.ok(Math.abs(sol.t - d / BULLET) < 1e-3, 't = d / 1400 for a stationary target');
   assert.ok(dist(sol, target) < 0.5, 'stationary intercept point is the target');
 }
 
@@ -103,7 +103,7 @@ function assertSolutionShape(sol, from) {
   const sol = lead(from, target, A);
   assert.ok(sol, 'approaching missile yields a solution');
   assertSolutionShape(sol, from);
-  assert.ok(sol.t < d / BULLET - 1e-6, 'closing target intercepts sooner than d/1500');
+  assert.ok(sol.t < d / BULLET - 1e-6, 'closing target intercepts sooner than d/1400');
   assert.ok(dist(sol, future(target, sol.t)) < 15, 'intercept point matches arena motion');
 }
 
@@ -173,21 +173,21 @@ function assertSolutionShape(sol, from) {
   assert.ok(Math.abs(g.t - d / BULLET) < 1e-3, 'remaining acts as an upper bound only');
 }
 
-/* ---- 8. range: out of 1500 is null ---- */
+/* ---- 8. range: out of 1400 is null ---- */
 
 {
   const from = { x: 0, y: 0 };
   const far = { x: 1600, y: 0, vx: 0, vy: 0 };
   assert.ok(dist(from, far) > BULLET);
   const r = lead(from, far, A);
-  assert.ok(r === null || r === undefined, 'target beyond 1500 is rejected');
+  assert.ok(r === null || r === undefined, 'target beyond 1400 is rejected');
 }
 
 /* ---- 9. time budget: fleeing target whose intercept exceeds 1s is null ---- */
 
 {
   const from = { x: 3000, y: 0 };
-  const target = { x: 4400, y: 0, kind: 'homing', speed: 390, a: 0 }; // 1400 away
+  const target = { x: 4350, y: 0, kind: 'homing', speed: 390, a: 0 }; // 1350 away
   const d = dist(from, target);
   assert.ok(d < BULLET, 'still inside range');
   assert.ok(d / (BULLET - 390) > 1, 'intercept would exceed the 1s budget');

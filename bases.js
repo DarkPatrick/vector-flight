@@ -211,11 +211,12 @@
     const p = { x: target.x, y: target.y, a: target.a, vx: target.vx || 0, vy: target.vy || 0 };
     let t = 0;
     for (let i = 0; i < 3; i++) {
-      t = Math.min(1.2, rel(base, p).d / speed);
+      const d=rel(base,p).d;
+      t=Math.min(1.8,speed===STRAIGHT_SPEED?rounds.flightTime(d,.53*speed,speed):d/speed);
       p.x = target.x; p.y = target.y; p.a = target.a;
       p.vx = target.vx || 0; p.vy = target.vy || 0;
       const sp = Math.hypot(p.vx, p.vy);
-      if (sp > 1) arena.advance(p, sp * t, Math.atan2(p.vy, p.vx));
+      if (sp > 1) arena.advance(p, target.kind?rounds.forecast(target,t):sp*t, Math.atan2(p.vy, p.vx));
     }
     return p;
   }
@@ -254,7 +255,7 @@
         turn: 0,
         aim: straight ? aim : null,
         kind: kind,hp:20,
-        speed: speed
+        peak:speed,initial:speed*.53,speed:speed*.53
       });
     }
     base.nextFire = (w.time || 0) + BASE_COOLDOWN;
@@ -274,9 +275,9 @@
         if(!target)continue;
         if(now+1e-9>=(base.nextGun||0)){
           const tube=offset(base.x,base.y,29,rel(base,pl).a+Math.PI);
-          const aim=leadPoint(tube,target,1500);
+          const aim=leadPoint(tube,target,1400);
           (w.tracers??=[]).push({...tube,gun:true,owner:base.id,launchPlanet:pl.id,
-            a:rel(tube,aim).a,age:0,speed:1500});
+            a:rel(tube,aim).a,age:0,speed:1400});
           base.nextGun=(base.nextGun>now-dt?base.nextGun:now)+arena.GUN_INTERVAL;
         }
         if(now+1e-9>=base.nextFire)fireSalvo(w,base,target,pl);

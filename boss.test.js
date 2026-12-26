@@ -48,13 +48,13 @@ function duel(){
  p.x=1020
  A.step(w,.01)
  assert(p.dead)
- assert.equal(b.hp,13500)
+ assert.equal(b.hp,14700)
  assert.equal(b.charges,3)
  assert(!w.finished)
 }
 for(const ram of [true,false]){
  const {w,p,b}=duel()
- b.hp=ram?1500:2
+ b.hp=ram?300:2
  if(ram)p.x=1010
  else w.tracers=[{x:1020,y:0,a:Math.PI,owner:p.id,gun:true,speed:1500,age:0}]
  A.step(w,.3)

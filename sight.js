@@ -23,6 +23,7 @@
     arena = window.VectorArena || null;
   }
 
+  const rounds=typeof module==='object'?require('./ordnance'):window.VectorOrdnance;
   const terrain=typeof module==='object'?require('./terrain.js'):window.VectorTerrain;
   var STRAIGHT_SPEED = 900;            // arc units/s, straight missile
   var HOMING_RANGE = 850;              // lock range, inclusive
@@ -153,15 +154,15 @@
   /* ---------------------------------------------------------------- */
 
   /**
-   * Solve f(t) = arcDist(self, clone(t)) - 900*t on [0,5] by bisection,
+   * Solve f(t) = arcDist(self, clone(t)) - motorDistance(t) on [0,5] by bisection,
    * only across a verified sign change. Returns null when unreachable.
    */
-  function solveIntercept(sx, sy, target) {
+  function solveIntercept(sx, sy, target, initial) {
     var scratch = { x: 0, y: 0 };
 
     function f(t) {
       moveAt(target, t, scratch);
-      return arcDist(sx, sy, scratch.x, scratch.y) - STRAIGHT_SPEED * t;
+      return arcDist(sx, sy, scratch.x, scratch.y) - rounds.distance(initial,STRAIGHT_SPEED,t);
     }
 
     var f0 = f(0);
@@ -190,7 +191,7 @@
   /* ---------------------------------------------------------------- */
 
   /**
-   * Walk the real straight shot (from self on self.a at 900 units/s) up to
+   * Walk the real straight shot (including launch drift and acceleration) up to
    * the intercept time. True only when the path passes within MISS_RADIUS of
    * the moving target AND no living teammate comes within ALLY_RADIUS of the
    * path anywhere before intercept. Each moving body gets its own scratch
@@ -216,7 +217,8 @@
     if (steps > 600) steps = 600;
     var dt = t / steps;
 
-    var m = { x:sx,y:sy,a:sa,aim:moveAt(target,t,{}) };
+    const launch=rounds.launch(self,STRAIGHT_SPEED);
+    var m = { x:sx,y:sy,a:launch.a,initial:launch.speed,aim:moveAt(target,t,{}) };
     var q = { x: 0, y: 0 };
     var ally = { x: 0, y: 0 };
     var hit = false;
@@ -294,7 +296,7 @@
     if (!cand) return null;
     var target = cand.plane;
 
-    var hit = solveIntercept(sx, sy, target);
+    var hit = solveIntercept(sx, sy, target, rounds.launch(self,STRAIGHT_SPEED).speed);
     if (!hit) {
       return {
         id: target.id,

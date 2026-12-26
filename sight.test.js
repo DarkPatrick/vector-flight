@@ -45,7 +45,7 @@ function intercept(self, target) {
     if (sp > 0) arena.advance(c, sp * t, vb);
     return c;
   };
-  const f = (t) => arcDist(self, pos(t)) - 900 * t;
+  const f = (t) => arcDist(self, pos(t)) - 900 * t + 423*Math.min(.8,t)*(1-Math.min(.8,t)/1.6);
   let lo = 0, hi = 5;
   if (f(lo) * f(hi) > 0) return null;
   for (let i = 0; i < 100; i++) {
@@ -190,7 +190,7 @@ function near(p, q, tol) {
   const r = sight.solve(snap([self, tgt]), 1);
   assert.equal(r.id, 2);
   near(r.aim, { x: 600, y: 0 }, 1);
-  assert.ok(Math.abs(r.time - 600 / 900) < 5e-3);
+  assert.ok(Math.abs(r.time - (600+169.2) / 900) < 5e-3);
   assert.equal(r.fire, true);
 }
 

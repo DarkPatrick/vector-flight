@@ -15,7 +15,7 @@ const colors=[p.id,q.id,t.id,-1].map(owner=>C.missileColor(A.snapshot(w),id,{own
 assert.equal(new Set(colors).size,4)
 A.input(w,id,{fire:true});A.step(w,.4)
 assert(w.missiles[0].trim>0&&w.missiles[0].trim<=Math.PI/6)
-A.step(w,.31);assert.equal(t.hp,1000)
+A.step(w,.5);assert.equal(t.hp,1000)
 w.defenses=B; B.populate(w)
 assert.equal(w.planets.length,3)
 const body=w.planets[0],base=body.bases[0]
@@ -31,8 +31,9 @@ assert.equal(v.missiles.size,2)
 w.missiles=[];base.nextFire=999
 assert(!S.solve(A.snapshot(w),id).fire)
 for(let i=0;i<12;i++){
- p.nextLaunch=0
- A.input(w,id,{fire:true});A.step(w,.45);A.input(w,id,{});A.step(w,.01)
+ // Reset the firing position between salvos to isolate structural damage from gravity.
+ Object.assign(p,{x:0,y:0,vx:0,vy:0,a:0,nextLaunch:0})
+ A.input(w,id,{fire:true});A.step(w,.64);A.input(w,id,{});A.step(w,.01)
  if(i===2){assert.equal(body.shield,0);assert.equal(base.hp,20000)}
  if(i===7)assert.equal(base.hp,0)
 }

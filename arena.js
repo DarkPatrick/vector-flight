@@ -573,14 +573,15 @@ function findMissileById(world, missileId) {
 function tryFire(world, p, launcher=p, kind=p.weapon||"homing") {
   if (p.dead || p.hp <= 0) return false;
   if (launcher.missileId != null || world.time + 1e-9 < launcher.nextLaunch) return false;
+  const peak=kind==='planetary'?MISSILE_SPEED/2:kind==='straight'?STRAIGHT_MISSILE_SPEED:MISSILE_SPEED;
+  const launch=ordnance.launch(p,peak);
   const m = {
     id: world.nextMissileId++,
     owner: p.id,
     kind: kind, hp:20,
     x: p.x,
     y: p.y,
-    a: p.a,
-    speed: kind==='planetary'? MISSILE_SPEED/2 : kind === 'straight' ? STRAIGHT_MISSILE_SPEED : MISSILE_SPEED,
+    a:launch.a, speed:launch.speed, initial:launch.speed, peak,
     turn: 0,
     age: 0
   };
@@ -748,6 +749,20 @@ function bend(m,dt,planets,speed){
   m.drift=Math.max(-speed*.35,Math.min(speed*.35,Math.hypot(x,y)-speed));
   return speed+m.drift;
 }
+// Integrate motor speed over this tick, then apply gravity and steering losses.
+function propel(m,dt,planets){
+  const peak=m.peak??(m.kind==='homing'?MISSILE_SPEED:m.kind==='planetary'?MISSILE_SPEED/2:STRAIGHT_MISSILE_SPEED);
+  const initial=m.initial??peak;
+  const start=m.motorTime||0;
+  m.motorTime=start+dt;
+  const average=(ordnance.distance(initial,peak,start+dt)-ordnance.distance(initial,peak,start))/dt;
+  const end=initial+(peak-initial)*Math.min(1,m.motorTime/.8);
+  const turnLoss=MISSILE_TURN_SPEED_LOSS*(m.turn||0);
+  m.loss=turnLoss+((m.loss||0)-turnLoss)*Math.exp(-4*dt);
+  const speed=bend(m,dt,planets,average*(1-m.loss));
+  m.speed=end*(1-m.loss)+(m.drift||0);
+  advance(m,speed*dt,m.a);
+}
 function flyStraight(m,dt,planets){
   if(m.aim){
     const r=relative(m,m.aim);
@@ -757,8 +772,7 @@ function flyStraight(m,dt,planets){
       m.a=normAngle(m.a+turn);
     }
   }
-  m.speed=bend(m,dt,planets,STRAIGHT_MISSILE_SPEED);
-  advance(m,m.speed*dt,m.a);
+  propel(m,dt,planets);
 }
 function updateMissiles(world, dt, previous) {
   const paths=[],events=[];
@@ -766,23 +780,13 @@ function updateMissiles(world, dt, previous) {
     const start={x:m.x,y:m.y};
     m.age += dt;
 
-    if(m.gun || m.kind==='planetary'){
-      advance(m,m.speed*dt,m.a);
-    }else if (m.kind === 'straight') {
-      // great-circle ballistics: full speed, limited course trim
-      m.turn = 0;
-      m.speed = STRAIGHT_MISSILE_SPEED;
-      flyStraight(m,dt,world.planets);
-    } else {
-      steerMissile(world, m, dt);
-      // turning bleeds speed, up to 10% at the turn-rate limit; straight = full
-      const targetSpeed = MISSILE_SPEED * (1 - MISSILE_TURN_SPEED_LOSS * (m.turn || 0));
-      const speed = m.age <= dt ? MISSILE_SPEED :
-        targetSpeed + (m.speed - (m.drift||0) - targetSpeed) * Math.exp(-4 * dt);
-      m.speed=bend(m,dt,world.planets,speed);
-      advance(m, m.speed * dt, m.a);
+    if(m.gun)advance(m,m.speed*dt,m.a);
+    else if(m.kind==='planetary')propel(m,dt,null);
+    else if(m.kind==='straight')flyStraight(m,dt,world.planets);
+    else{
+      steerMissile(world,m,dt);
+      propel(m,dt,world.planets);
     }
-
 
     const path=relative(start,m);
     const track={m,start,path};
@@ -1241,7 +1245,7 @@ function botThink(world, bot) {
   // Iterate flight time for a moving target on the sphere.
   if (tsp > 1) {
     for (let i=0;i<3;i++) {
-      const t = Math.min(1.1,relative(bot,proj).d/STRAIGHT_MISSILE_SPEED);
+      const t = Math.min(1.3,ordnance.flightTime(relative(bot,proj).d,ordnance.launch(bot,STRAIGHT_MISSILE_SPEED).speed,STRAIGHT_MISSILE_SPEED));
       Object.assign(proj,{x:target.x,y:target.y,a:target.a,vx:target.vx,vy:target.vy});
       advance(proj,tsp*t,Math.atan2(target.vy,target.vx));
     }
@@ -1347,8 +1351,8 @@ function substep(world, dt) {
         if(wrecks.has(ship)||wrecks.has(boss))continue;
         wrecks.add(ship);credit.set(ship,boss.id);
         boss.attackers.add(ship.id);
-        ship.bossDamage+=Math.min(boss.hp,MAX_HP);
-        boss.hp-=MAX_HP;
+        ship.bossDamage+=Math.min(boss.hp,300);
+        boss.hp-=300;
         if(boss.hp<=0){wrecks.add(boss);credit.set(boss,ship.id)}
         continue;
       }
@@ -1389,7 +1393,7 @@ function substep(world, dt) {
         return r.d<900 && Math.abs(normAngle(r.a-p.a))<.055;
       }) : p.keys.gun;
     if(firing){
-      (world.tracers??=[]).push({gun:true,owner:p.id,x:p.x,y:p.y,a:p.a,age:0,speed:1500});
+      (world.tracers??=[]).push({gun:true,owner:p.id,x:p.x,y:p.y,age:0,...ordnance.launch(p,1400,true)});
       p.nextGun=(p.nextGun>world.time-dt?p.nextGun:world.time)+GUN_INTERVAL;
     }
   }
@@ -1446,6 +1450,7 @@ function snapshot(world) {
     tracers:(world.tracers||[]).map(t=>({...t})),
     missiles: world.missiles.map((m) => ({
       id: m.id,
+      initial:m.initial,peak:m.peak,motorTime:m.motorTime,
       remaining: Math.max(0, (m.fuse??MISSILE_LIFETIME) - m.age),
       owner: m.owner,
       kind: m.kind || 'homing', hp:m.hp??20,
