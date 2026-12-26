@@ -374,6 +374,15 @@ function spawnBot(world) {
   return p;
 }
 
+function addBoss(world){
+  const existing=world.planes.find(p=>p.boss);
+  if(existing)return existing;
+  const boss=makePlane(world,'ТИТАН',0,true);
+  Object.assign(boss,{boss:true,hp:MAX_HP*10,extra:{missileId:null,nextLaunch:0}});
+  world.planes.push(boss);
+  return boss;
+}
+
 function create(teams, bots) {
   const world = {
     teams: !!teams,
@@ -402,7 +411,7 @@ function humanCount(world) {
 
 function botCount(world) {
   let n = 0;
-  for (const p of world.planes) if (p.bot) n++;
+  for (const p of world.planes) if (p.bot && !p.boss) n++;
   return n;
 }
 
@@ -420,7 +429,7 @@ function rebalance(world) {
   while (botCount(world) > target && guard-- > 0) {
     let idx = -1;
     for (let i = world.planes.length - 1; i >= 0; i--) {
-      if (world.planes[i].bot) { idx = i; break; }
+      if (world.planes[i].bot && !world.planes[i].boss) { idx = i; break; }
     }
     if (idx < 0) break;
     removePlane(world, idx);
@@ -433,7 +442,7 @@ function rebalance(world) {
   if (world.teams) {
     // Preserve human choices. Move only bots from the larger side.
     for (;;) {
-      const delta = world.planes.reduce((n,p) => n + (p.team === 1 ? 1 : -1), 0);
+      const delta = world.planes.reduce((n,p) => n + (p.boss?0:p.team === 1 ? 1 : -1), 0);
       if (Math.abs(delta) <= 1) break;
       const bot = world.planes.find(p => p.bot && p.team === (delta > 0 ? 1 : 2));
       if (!bot) break;
@@ -544,6 +553,8 @@ function removeMissile(world, missileId) {
   world.missiles.splice(idx, 1);
   const owner = world.planes.find((p) => p.missileId === missileId);
   if (owner) owner.missileId = null;
+  const second=world.planes.find(p=>p.extra?.missileId===missileId);
+  if(second)second.extra.missileId=null;
   return true;
 }
 
@@ -558,10 +569,9 @@ function findMissileById(world, missileId) {
   return world.missiles.find((m) => m.id === missileId) || null;
 }
 
-function tryFire(world, p) {
+function tryFire(world, p, launcher=p, kind=p.weapon||"homing") {
   if (p.dead || p.hp <= 0) return false;
-  if (p.missileId != null || world.time + 1e-9 < p.nextLaunch) return false;
-  const kind = p.weapon || 'homing';
+  if (launcher.missileId != null || world.time + 1e-9 < launcher.nextLaunch) return false;
   const m = {
     id: world.nextMissileId++,
     owner: p.id,
@@ -573,13 +583,16 @@ function tryFire(world, p) {
     turn: 0,
     age: 0
   };
+  if(p.boss){
+    advance(m,12,p.a+(launcher===p?-1:1)*Math.PI/2);
+  }
   if(kind==='straight' && world.sight){
     const solution=world.sight.solve(snapshot(world),p.id,true);
     if(solution && solution.time>0) m.aim=solution.aim;
   }
   world.missiles.push(m);
-  p.missileId = m.id;
-  p.nextLaunch = world.time + LAUNCH_INTERVAL;
+  launcher.missileId = m.id;
+  launcher.nextLaunch = world.time + LAUNCH_INTERVAL;
   return true;
 }
 
@@ -623,6 +636,18 @@ function handleWeapons(world, p) {
   }
   if (p.dead || p.hp <= 0) return;
 
+  if(p.boss){
+    p.firePressed=0;
+    if(botShouldDetonate(world,p))explode(world,findMissileById(world,p.missileId),null);
+    if(p.keys.fire){
+      tryFire(world,p);
+      const target=nearestEnemyTo(world,p.x,p.y,p.id,850);
+      const secondary=p.weapon==='homing'?'straight':'homing';
+      if(target && Math.abs(normAngle(relative(p,target).a-p.a))<.55)
+        tryFire(world,p,p.extra,secondary);
+    }
+    return;
+  }
   if (p.switchPressed > 0) {
     p.switchPressed--;
     switchWeapon(world, p);
@@ -764,7 +789,7 @@ function updateMissiles(world, dt, previous) {
     if(world.defenses && world.planets.some(b=>!b.dead && relative(start,b).d < Math.max(b.extent||0,b.r)+182+path.d)){
       const n=Math.ceil(path.d/2);
       for(let j=1;j<=n;j++){
-        const point={...start,owner:m.owner,age:m.age};
+        const point={...start,owner:m.owner,age:m.age-dt*(1-j/n)};
         advance(point,path.d*j/n,path.a);
         if(!world.defenses.impact(world,point,m))continue;
         events.push({t:j/n,a:track,ground:true});break;
@@ -772,10 +797,11 @@ function updateMissiles(world, dt, previous) {
     }
     for(const p of world.planes){
       if(p.dead || p.id===m.owner || protectedNow(world,p))continue;
-      const t=hullTime(p,previous.get(p)||p,start,m,p.id===world.playerId?15:12);
+      const t=hullTime(p,previous.get(p)||p,start,m,p.boss?20:p.id===world.playerId?15:12);
       if(t<=1)events.push({t,a:track,direct:p});
     }
-    if(m.age+1e-9>=(m.gun?1:m.fuse??MISSILE_LIFETIME))events.push({t:1,a:track});
+    const lifetime=m.gun?1:(m.fuse??MISSILE_LIFETIME);
+    if(m.age+1e-9>=lifetime)events.push({t:Math.max(0,Math.min(1,1-(m.age-lifetime)/dt)),a:track});
   }
   // Project both endpoints into the same local frame, including at the seam.
   for(let i=0;i<paths.length;i++)for(let j=i+1;j<paths.length;j++){
@@ -856,6 +882,7 @@ function killPlane(world, p, killerId) {
   if(killerId!=null)for(const q of world.planes){
     if(q!==killer && p.attackers?.has(q.id))q.assists++;
   }
+  if(p.boss)world.finished={time:world.time,killer:killer?.name||(killerId<0?'База':null)};
   p.attackers?.clear();
 }
 
@@ -895,8 +922,9 @@ function movePlane(p, dt, factor, planets) {
   const turning = !!p.keys.left !== !!p.keys.right;
   const braking = !!p.keys.brake;      // overrides thrust
   const driving = !!p.keys.thrust && !braking;
-  const fraction = Math.min(1, Math.hypot(p.vx,p.vy)/MAX_SPEED);
-  const turnRate = TURN_RATE * (1 - 0.55 * fraction * fraction);
+  const boost=p.boss?1.5:1,limit=MAX_SPEED*boost;
+  const fraction = Math.min(1, Math.hypot(p.vx,p.vy)/limit);
+  const turnRate = TURN_RATE * boost * (1 - 0.55 * fraction * fraction);
   // Powered turns carry most of the momentum around the curve. Coasting preserves drift.
   if (turning && driving) {
     const turn = (p.keys.right ? 1 : -1) * turnRate * dt * (0.9 - 0.3 * fraction);
@@ -910,8 +938,8 @@ function movePlane(p, dt, factor, planets) {
   p.a = normAngle(p.a);
 
   if (driving) {
-    p.vx += Math.cos(p.a) * THRUST_ACCEL * dt;
-    p.vy += Math.sin(p.a) * THRUST_ACCEL * dt;
+    p.vx += Math.cos(p.a) * THRUST_ACCEL * boost * dt;
+    p.vy += Math.sin(p.a) * THRUST_ACCEL * boost * dt;
   }
 
   // Brake is a total drag: it replaces the powered drag and suppresses thrust.
@@ -927,11 +955,11 @@ function movePlane(p, dt, factor, planets) {
     p.vy+=g.y*dt;
   }
   let speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-  if (speed > MAX_SPEED) {
-    const k = MAX_SPEED / speed;
+  if (speed > limit) {
+    const k = limit / speed;
     p.vx *= k;
     p.vy *= k;
-    speed = MAX_SPEED;
+    speed = limit;
   }
   if ((!driving) && speed < COAST_STOP && !g?.x && !g?.y) {
     p.vx = 0;
@@ -1065,7 +1093,7 @@ function botThink(world, bot) {
     fire: false, switchWeapon: false
   };
 
-  if (botShouldDetonate(world,bot)) {
+  if (!bot.boss && botShouldDetonate(world,bot)) {
     k.fire = true;
     bot.forceFirePress = true;
   }
@@ -1201,7 +1229,7 @@ function botThink(world, bot) {
   } else if (blocked) {
     k.thrust = false;
     k.brake = true;
-  } else if (bot.missileId == null && d < 820 && Math.abs(diff) < (d < 700 ? 0.08 : 0.55)) {
+  } else if ((bot.missileId == null || bot.boss && bot.extra.missileId==null) && d < 820 && Math.abs(diff) < (d < 700 ? 0.08 : 0.55)) {
     k.fire = true;
   }
 
@@ -1226,7 +1254,7 @@ function substep(world, dt) {
   ageExplosions(world, dt);
 
   for (const p of world.planes) {
-    if (p.dead && world.time >= p.respawnAt) respawn(world, p);
+    if (p.dead && !p.boss && world.time >= p.respawnAt) respawn(world, p);
   }
 
   for (const p of world.planes) {
@@ -1253,19 +1281,39 @@ function substep(world, dt) {
     if(p.dead||protectedNow(world,p))continue;
     for(let j=i+1;j<world.planes.length;j++){
       const q=world.planes[j];
-      if(q.dead||protectedNow(world,q)||relative(p,q).d>25)continue;
+      if(q.dead||protectedNow(world,q)||relative(p,q).d>(p.boss||q.boss?33:25))continue;
+      if(p.boss||q.boss){
+        const boss=p.boss?p:q,ship=p.boss?q:p;
+        if(wrecks.has(ship)||wrecks.has(boss))continue;
+        wrecks.add(ship);credit.set(ship,boss.id);
+        boss.attackers.add(ship.id);
+        boss.hp-=MAX_HP;
+        if(boss.hp<=0){wrecks.add(boss);credit.set(boss,ship.id)}
+        continue;
+      }
       wrecks.add(p);wrecks.add(q);
       for(const id of physics.ram(p,q,relative)){
         const victim=id===p.id?q:p;
         if(!credit.has(victim))credit.set(victim,id);
       }
     }
-    if(world.defenses?.ram?.(world,p))wrecks.add(p);
+    if(world.defenses?.ram?.(world,p)){
+      if(!p.boss || (p.hp-=MAX_HP)<=0)wrecks.add(p);
+      else{
+        const body=world.planets.filter(b=>!b.dead).sort((a,b)=>relative(p,a).d-relative(p,b).d)[0];
+        if(body){
+          p.a=relative(p,body).a+Math.PI;
+          advance(p,45,p.a);
+          p.vx=Math.cos(p.a)*300;p.vy=Math.sin(p.a)*300;p.speed=300;
+        }
+      }
+    }
   }
   for(const p of wrecks){
     killPlane(world,p,credit.get(p));
     world.explosions.push({x:p.x,y:p.y,t:EXPLOSION_LIFETIME});
   }
+  if(world.finished)return;
   if(world.defenses) world.defenses.tick(world,dt);
   // Weapon edges first: a missile launched this substep must still be able to
   // move, detonate or expire inside the same substep.
@@ -1294,7 +1342,7 @@ function step(world, dtSeconds) {
   if (!isFinite(dt) || dt <= 0) return world;
 
   let remaining = dt > MAX_STEP ? MAX_STEP : dt;
-  while (remaining > 1e-9) {
+  while (!world.finished && remaining > 1e-9) {
     const h = remaining > MAX_SUBSTEP ? MAX_SUBSTEP : remaining;
     substep(world, h);
     remaining -= h;
@@ -1312,11 +1360,12 @@ function snapshot(world) {
   }
   return {
     time:world.time,viewport:world.viewport,playerId:world.playerId,planets: world.planets || [],
+    finished:world.finished,
     teams: !!world.teams,
     planes: world.planes.map((p) => ({
       id: p.id,
       name: p.name,
-      team: p.team,
+      team: p.team,boss:!!p.boss,charges:p.charges,
       bot: !!p.bot,
       x: p.x,
       y: p.y,
@@ -1348,6 +1397,6 @@ function snapshot(world) {
   };
 }
 
-const api = { DRILL_RADIUS, GUN_INTERVAL, flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
+const api = { addBoss, DRILL_RADIUS, GUN_INTERVAL, flyStraight, create, join, leave, input, step, snapshot, R, relative, advance };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 else if (typeof window !== 'undefined') window.VectorArena = api;

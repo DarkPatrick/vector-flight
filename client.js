@@ -404,6 +404,7 @@
   }
 
   function teamColor(snap, selfId, p) {
+    if(p.boss)return '#ffb339';
     if (p.id === selfId) return COLORS.self;
     if (!snap.teams) return COLORS.enemy;
     var me = null;
@@ -415,18 +416,18 @@
   function drawPlane(ctx, snap, view, selfId, cam, w, h) {
     view.planes.forEach(function (r, id) {
       if (r.dead) return;
-      var color = teamColor(snap, selfId, { id: id, team: r.team });
+      var color = teamColor(snap, selfId,r);
       var trail = view.trails.get(id);
       var pos = screenPositions(r.x, r.y, cam, w, h, 60);
       for (var i = 0; i < pos.length; i++) {
         var px = pos[i][0], py = pos[i][1];
         drawTrail(ctx, trail, cam, w, h, color);
         if(r.grace>0)ring(ctx,px,py,28,'#ffdb85',r.grace/2);
-        if(r.field>0)ring(ctx,px,py,22,'#71deff',r.field/3);
-        drawJet(ctx, px, py, heading(cam,r), id === selfId ? 15 : 12, color, thrusting(view, id), id === selfId);
+        if(r.field>0)ring(ctx,px,py,r.boss?29:22,'#71deff',r.field/3);
+        drawJet(ctx, px, py, heading(cam,r), r.boss?20:id === selfId ? 15 : 12, color, thrusting(view, id), id === selfId);
 
-        var bw = 34;
-        var frac = clamp(r.hp / MAX_HP, 0, 1);
+        var bw = r.boss?56:34;
+        var frac = clamp(r.hp / (r.boss?15000:MAX_HP), 0, 1);
         ctx.fillStyle = 'rgba(6,16,28,0.75)';
         ctx.fillRect(px - bw / 2, py - 26, bw, 4);
         ctx.fillStyle = frac > 0.5 ? COLORS.self : frac > 0.25 ? '#ffd166' : COLORS.enemy;
@@ -435,7 +436,7 @@
         ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = id === selfId ? COLORS.self : 'rgba(210,240,255,0.8)';
-        ctx.fillText(r.name + (r.bot ? ' [БОТ]' : ''), px, py - 32);
+        ctx.fillText(r.name + (r.bot && !r.boss ? ' [БОТ]' : ''), px, py - 32);
         ctx.textAlign = 'left';
       }
     });
@@ -692,7 +693,7 @@
       for(const q of missile?snap.missiles:snap.planes){
         if(missile){
           if(q.owner===id || missileColor(snap,id,q)===COLORS.ally)continue;
-        }else if(!q.hp || q.grace>0 || teamColor(snap,id,q)!==COLORS.enemy)continue;
+        }else if(!q.hp || q.grace>0 || (!q.boss && teamColor(snap,id,q)!==COLORS.enemy))continue;
         const now=project(cam,q);
         if(!visible(now))continue;
         const aim=window.VectorGunSight.lead(me,q,planet);
@@ -927,7 +928,16 @@
     const scores=byId('scores'),results=byId('results'),statsBtn=byId('statsBtn');
     let statsKey='';
     function showScores(on){
-      if(!scores)return;
+      if(!scores||(!on && state.phase==='finished'))return;
+      const end=state.snap?.finished;
+      scores.classList.toggle('final',!!end);
+      byId('scoreTitle').textContent=end?'ТИТАН УНИЧТОЖЕН':'Статистика боя';
+      byId('finishBtn').hidden=byId('finalInfo').hidden=!end;
+      if(end){
+        const secs=Math.floor(end.time);
+        byId('finalInfo').textContent='Бой '+Math.floor(secs/60)+' мин '+secs%60+' с'+
+          (end.killer?' · Последний удар — '+end.killer:'');
+      }
       scores.hidden=!on;
       if(on)refreshScores();
     }
@@ -938,12 +948,15 @@
       if(key===statsKey)return;
       statsKey=key;
       results.replaceChildren();
-      for(const group of win.VectorMatch.groups(snap)){
+      const groups=win.VectorMatch.groups({...snap,planes:snap.planes.filter(p=>!p.boss)});
+      const boss=snap.planes.find(p=>p.boss);
+      if(boss)groups.push({team:3,rows:[boss],total:boss.score});
+      for(const group of groups){
         if(group.team){
           const tr=results.insertRow();tr.className='group';
           const th=doc.createElement('th');th.colSpan=5;
-          th.style.setProperty('--team',group.team===1?'var(--cyan)':'var(--coral)');
-          th.textContent=group.team===1?'БИРЮЗА':'КОРАЛЛ';
+          th.style.setProperty('--team',group.team===3?'#ffb339':group.team===1?'var(--cyan)':'var(--coral)');
+          th.textContent=group.team===3?'НЕЙТРАЛЬНЫЙ БОСС':group.team===1?'БИРЮЗА':'КОРАЛЛ';
           const total=doc.createElement('strong');total.textContent='СЧЁТ  '+group.total;
           th.append(total);tr.append(th);
         }
@@ -1081,6 +1094,7 @@
       world.defenses=window.VectorBases;
       world.sight=window.VectorSight;
       world.playerId=id;
+      A.addBoss(world);
       world.defenses.populate(world);
       state.world = world;
       state.id = id;
@@ -1113,6 +1127,11 @@
       }
       stepView(state.view, state.snap, dt, state.id);
       drawFlight();
+      if(state.snap.finished){
+        state.phase='finished';
+        showScores(true);
+        return;
+      }
       if (state.mode === 'offline' && state.world && raf) state.offlineRaf = raf(offlineFrame);
     }
 
@@ -1138,6 +1157,13 @@
       if(lock)drawSight(ctx,w,h,cam,state.snap.planes.find(p=>p.id===lock.id),lock);
       drawGunSight(ctx,w,h,cam,state.snap,state.id);
       drawHud(ctx,w,h,state.snap,state.id,lock);
+      const boss=state.snap.planes.find(p=>p.boss);
+      if(boss){
+        ctx.save();ctx.fillStyle='#061524dd';ctx.fillRect(16,136,250,33);
+        ctx.fillStyle='#ffb339';ctx.font='bold 12px monospace';ctx.textAlign='left';
+        ctx.fillText('ТИТАН  '+boss.hp+' / 15000'+(boss.field?'  ЩИТ ×'+boss.charges:''),28,152);
+        ctx.fillRect(28,158,225*boss.hp/15000,4);ctx.restore();
+      }
       drawRadar(ctx, w, h, state.snap, state.view, state.id);
       edgeArrows(ctx,w,h,state.snap,cam,lock,isTouch());
       refreshScores();
@@ -1152,9 +1178,9 @@
     }
 
     function exit() {
+      state.phase='menu';
       showScores(false);
       stopOffline();
-      state.phase = 'menu';
       state.mode = 'menu';
       state.snap = null;
       state.id = null;
@@ -1172,6 +1198,7 @@
     var form = byId('form');
     if (form) form.addEventListener('submit', function (e) { e.preventDefault(); startOffline(); });
 
+    byId('finishBtn')?.addEventListener('click',exit);
     if (exitBtn) exitBtn.addEventListener('click', function () { exit(); });
 
     var teamsEl = byId('teams');

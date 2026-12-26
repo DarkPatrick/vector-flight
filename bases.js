@@ -315,7 +315,7 @@
       if (pl.dead) continue;
       if(flight.kind==='planetary'){
         if(flight.fuse==null && rel(pl,m).d<=(pl.extent||pl.r)+4 && terrain.solid(pl,m)){
-          flight.fuse=flight.age+1;
+          flight.fuse=m.age+0.5;
         }
         if(flight.fuse==null && pl.bases.some(b=>alive(b)&&rel(b,m).d<=BASE_RADIUS))return true;
         continue;
