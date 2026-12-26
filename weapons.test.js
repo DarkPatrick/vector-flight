@@ -58,7 +58,7 @@ function place(w, id, x, y, a) {
   assert.ok(p, 'plane exists');
   p.x = x; p.y = y; p.a = a;
   p.vx = 0; p.vy = 0; p.speed = 0;
-  p.hp = 15; p.dead = false; p.respawnAt = 0;
+  p.hp = 1500; p.dead = false; p.respawnAt = 0;
   return p;
 }
 
@@ -90,7 +90,10 @@ test('snapshot exposes plane.weapon and missile.kind', () => {
   A.step(w, 1 / 60);
   A.input(w, id, { switchWeapon: true });
   A.step(w, 1 / 60);
-  assert.equal(planeSnap(w, id).weapon, 'homing', 'switch toggles back');
+  assert.equal(planeSnap(w, id).weapon, 'planetary');
+  A.input(w,id,{}); A.step(w,1/60);
+  A.input(w,id,{switchWeapon:true}); A.step(w,1/60);
+  assert.equal(planeSnap(w,id).weapon,'homing','cycle wraps');
 
   A.input(w, id, { switchWeapon: false });
   A.step(w, 1 / 60);
@@ -157,8 +160,8 @@ test('repress fire detonates own homing: splash only, owner immune', () => {
 
   assert.equal(missileOf(w, s), undefined, 'homing detonated at current position');
   assert.ok(snap(w).explosions.length >= 1, 'explosion recorded');
-  assert.equal(planeSnap(w, e).hp, 12, 'enemy takes splash 3, not direct 5');
-  assert.equal(planeSnap(w, s).hp, 15, 'owner is immune to own explosion');
+  assert.equal(planeSnap(w, e).hp, 1200, 'enemy takes splash 3, not direct 5');
+  assert.equal(planeSnap(w, s).hp, 1500, 'owner is immune to own explosion');
 });
 
 test('manual explosion consumes held fire until release', () => {
@@ -210,7 +213,7 @@ test('switchWeapon toggles on rising edge only', () => {
   A.step(w, 1 / 60);
   A.input(w, id, { switchWeapon: true });
   A.step(w, 1 / 60);
-  assert.equal(planeSnap(w, id).weapon, 'homing', 'next rising edge toggles back');
+  assert.equal(planeSnap(w, id).weapon, 'planetary', 'next rising edge selects planetary');
 });
 
 test('switching away from homing detonates the active homing', () => {
@@ -259,7 +262,7 @@ test('switching or firing never detonates a straight missile', () => {
   A.step(w, 1 / 60);
   A.input(w, id, { switchWeapon: true });
   A.step(w, 1 / 60);
-  assert.equal(planeSnap(w, id).weapon, 'homing');
+  assert.equal(planeSnap(w, id).weapon, 'planetary');
   assert.ok(missileOf(w, id), 'straight survives a weapon switch');
 });
 
@@ -346,7 +349,7 @@ test('straight missile deals direct 5', () => {
   let elapsed = 0;
   const dt = 1 / 60;
   while (elapsed < 2 && missileOf(w, s)) { A.step(w, dt); elapsed += dt; }
-  assert.equal(planeSnap(w, e).hp, 10, 'straight direct hit deals 5');
+  assert.equal(planeSnap(w, e).hp, 1000, 'straight direct hit deals 5');
 });
 
 /* ------------------------------------------------------------------ */
@@ -369,8 +372,8 @@ test('allies take direct 5 and splash 3 like enemies; no score on ally kill', ()
   A.step(w, dt); assert.ok(missileOf(w,s)); while (t < 2 && missileOf(w, s)) { A.step(w, dt); t += dt; }
   A.input(w, s, { fire: false });
 
-  assert.equal(planeSnap(w, e).hp, 10, 'enemy takes direct 5');
-  assert.equal(planeSnap(w, ally).hp, 12, 'ally takes splash 3');
+  assert.equal(planeSnap(w, e).hp, 1000, 'enemy takes direct 5');
+  assert.equal(planeSnap(w, ally).hp, 1200, 'ally takes splash 3');
 
   // ally kill awards no score
   const w2 = A.create(true, 0);
@@ -380,7 +383,7 @@ test('allies take direct 5 and splash 3 like enemies; no score on ally kill', ()
   place(w2, s2, 0, 0, 0);
   place(w2, e2, 300, 0, 0);
   place(w2, ally2, 300, 60, 0);
-  w2.planes.find(p=>p.id===ally2).hp = 3; // one splash finishes it
+  w2.planes.find(p=>p.id===ally2).hp = 300; // one splash finishes it
   A.input(w2, s2, { fire: true });
   let t2 = 0;
   A.step(w2,dt); assert.ok(missileOf(w2,s2)); while (t2 < 2 && missileOf(w2, s2)) { A.step(w2, dt); t2 += dt; }
@@ -405,7 +408,7 @@ test('homing locks only enemies, never allies', () => {
   const m = missileOf(w, s);
   assert.ok(m, 'missile in flight');
   assert.ok(Math.abs(norm(m.a)) < 0.05, 'missile does not lock onto the ally, a=' + m.a);
-  assert.equal(planeSnap(w, ally).hp, 15, 'ally is not locked or damaged');
+  assert.equal(planeSnap(w, ally).hp, 1500, 'ally is not locked or damaged');
 });
 
 /* ------------------------------------------------------------------ */

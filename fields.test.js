@@ -244,7 +244,7 @@ for (const name of ['activate', 'active', 'absorb', 'recharge', 'intercept']) {
 
   assert.equal(p.nextLaunch, nextLaunch, 'fields never touch nextLaunch');
   assert.equal(p.weapon, weapon, 'fields never touch weapon');
-  assert.equal(p.hp, 15, 'fields never touch hp');
+  assert.equal(p.hp, 1500, 'fields never touch hp');
 
   // Missile timing is untouched by any fields call.
   const m = arena.snapshot(w).missiles[0];

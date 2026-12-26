@@ -20,7 +20,7 @@
   var WORLD = 6000;
   var HALF = WORLD / 2;
   var RADAR_RANGE = 1250;
-  var MAX_HP = 15;
+  var MAX_HP = 1500;
   var NAME_MAX = 20;
   var GRID = 300;
   var STAR_CELL = 700;
@@ -381,7 +381,7 @@
 
   function drawExplosion(ctx, ex, cam, w, h) {
     var t = clamp(ex.age / EXPLOSION_LIFE, 0, 1);
-    var r = 12 + t * SPLASH_RADIUS;
+    var r = 12 + t * (ex.radius??SPLASH_RADIUS);
     var pos = screenPositions(ex.x, ex.y, cam, w, h, r + 20);
     ctx.save();
     for (var i = 0; i < pos.length; i++) {
@@ -498,10 +498,10 @@
       if(body.dead)continue;
       const center=project(cam,body),r=body.r;
       const x=w/2+center.x,y=h/2+center.y;
-      if(x< -r-60||x>w+r+60||y< -r-60||y>h+r+60)continue;
+      if(x< -r-185||x>w+r+185||y< -r-185||y>h+r+185)continue;
       drawGround(ctx,body,cam,x,y,1);
       const tint=faction(snap,cam.id,body);
-      if(body.shield>0)ring(ctx,x,y,r+52,tint,body.shield/15);
+      if(body.shield>0)ring(ctx,x,y,r+(body.margin||52),tint,body.shield/15);
       for(const b of body.bases){
         if(b.hp<=0)continue;
         const p=project(cam,b);
@@ -522,15 +522,21 @@
         }
         ctx.beginPath();ctx.arc(0,0,5,0,Math.PI*2);ctx.fillStyle=tint;ctx.fill();
         ctx.restore();
-        ctx.fillStyle='#130d24';ctx.fillRect(-18,-35,36,4);ctx.fillStyle=tint;ctx.fillRect(-18,-35,36*b.hp/200,4);
+        ctx.fillStyle='#130d24';ctx.fillRect(-18,-35,36,4);ctx.fillStyle=tint;ctx.fillRect(-18,-35,36*b.hp/20000,4);
         ctx.restore();
       }
     }
   }
 
   function drawMissiles(ctx, snap, view, cam, w, h, selfId) {
+    for(const shot of snap.tracers||[]){
+      const pos=project(cam,shot);
+      ctx.save();ctx.translate(w/2+pos.x,h/2+pos.y);ctx.rotate(heading(cam,shot));
+      ctx.fillStyle='#ff962d';ctx.fillRect(-21,-1,21,2);
+      ctx.fillStyle='#fff9b8';ctx.fillRect(-8,-1.5,8,3);ctx.restore();
+    }
     view.missiles.forEach(function (r, owner) {
-      var color = missileColor(snap,selfId,r);
+      var color = r.kind==='planetary'?'#d890ff':missileColor(snap,selfId,r);
       var pos = screenPositions(r.x, r.y, cam, w, h, 40);
       for (var i = 0; i < pos.length; i++) drawMissile(ctx, pos[i][0], pos[i][1], heading(cam,r), color);
     });
@@ -741,16 +747,16 @@
     ctx.fillStyle = 'rgba(210,240,255,0.8)';
     ctx.fillText('КОРПУС ' + (me ? Math.max(0, Math.round(me.hp)) : 0) + '/' + MAX_HP, 28, 72);
     ctx.fillStyle=COLORS.self;
-    ctx.fillText('СКОРОСТЬ '+Math.round(me.speed)+' м/с',128,72);
+    ctx.fillText('СКОРОСТЬ '+Math.round(me.speed)+' м/с',148,72);
 
     var ready = isReady(snap, selfId) && me.cooldown <= 0;
     var live = activeMissile(snap, selfId);
     var left = live && typeof live.remaining === 'number' && isFinite(live.remaining)
       ? Math.max(0, live.remaining) : null;
     ctx.fillStyle = ready ? COLORS.self : 'rgba(255,122,107,0.9)';
-    const weapon = me.weapon === 'straight' ? 'КОРРЕКЦИЯ' : 'С НАВЕДЕНИЕМ';
+    const weapon = me.weapon==="planetary"?"ПЛАНЕТАРНАЯ":me.weapon === 'straight' ? 'КОРРЕКЦИЯ' : 'С НАВЕДЕНИЕМ';
     const status = !me.hp ? '—' : ready ? 'ГОТОВА' : !live ? 'ЗАРЯДКА ' + (Math.ceil(me.cooldown*10)/10).toFixed(1) + ' с' :
-      (live.kind === 'straight' ? 'БЫСТРАЯ' : 'ПОДРЫВ') + ' ' + left.toFixed(1) + ' с';
+      (live.kind==='planetary'?'БУРОВАЯ':live.kind === 'straight' ? 'БЫСТРАЯ' : 'ПОДРЫВ') + ' ' + left.toFixed(1) + ' с';
     if(me.grace>0)ctx.fillStyle='#ffdb85';
     ctx.fillText(me.grace>0?'ЗАЩИТА · ОГОНЬ ЗАКРЫТ':'Q · ' + weapon, 28, 92);
     ctx.textAlign = 'right';
@@ -915,7 +921,7 @@
       id: null,
       snap: null,
       view: createView(),
-      keys: { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false, field:false },
+      keys: { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false, field:false, gun:false },
       world: null,
       arena: null,
       offlineRaf: null,
@@ -1029,7 +1035,7 @@
       state.world = world;
       state.id = id;
       state.view = createView();
-      state.keys = { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false, field:false };
+      state.keys = { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false, field:false, gun:false };
       state.snap = safeSnapshot(A, world);
       state.offlineLast = nowFn();
       enterFlight();
@@ -1132,7 +1138,7 @@
         ArrowRight: 'right', KeyD: 'right', d: 'right',
         ArrowUp: 'thrust', KeyW: 'thrust', w: 'thrust',
         ArrowDown: 'brake', KeyS: 'brake', s: 'brake',
-        KeyF:'field', f:'field', KeyQ: 'switchWeapon', q: 'switchWeapon',
+        KeyG:'gun', g:'gun', KeyF:'field', f:'field', KeyQ: 'switchWeapon', q: 'switchWeapon',
         Space: 'fire'
       };
       win.addEventListener('keydown', function (e) {
@@ -1153,7 +1159,7 @@
       });
       win.addEventListener('blur', function () {
         showScores(false);
-        state.keys = { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false, field:false };
+        state.keys = { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false, field:false, gun:false };
       });
     }
 

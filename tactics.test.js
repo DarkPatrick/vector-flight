@@ -22,7 +22,7 @@ function setup(){
 for(const type of ['straight','homing']){
  const {w,bot,ally,target}=setup()
  bot.bot=false
- Object.assign(ally,{x:60,y:0,hp:5})
+ Object.assign(ally,{x:60,y:0,hp:500})
  Object.assign(target,{x:95,y:0})
  if(type==='straight')A.input(w,bot.id,{switchWeapon:true})
  A.step(w,1/60)
@@ -30,8 +30,8 @@ for(const type of ['straight','homing']){
  A.step(w,.1)
  assert.equal(ally.hp,0)
  assert.equal(bot.score,0)
- assert.equal(bot.hp,15)
- assert.equal(target.hp,12)
+ assert.equal(bot.hp,1500)
+ assert.equal(target.hp,1200)
 }
 console.log('Bot lane safety, weapon choice, friendly kill and splash OK')
 for(const allyNearby of [false,true]){
@@ -46,8 +46,8 @@ for(const allyNearby of [false,true]){
  if(allyNearby)Object.assign(ally,{x:480,y:65})
  A.step(w,.01)
  assert.equal(w.missiles.length,allyNearby?1:0)
- assert.equal(target.hp,allyNearby?15:12)
- assert.equal(ally.hp,15)
+ assert.equal(target.hp,allyNearby?1500:1200)
+ assert.equal(ally.hp,1500)
 }
 {
  const {w,bot}=setup()

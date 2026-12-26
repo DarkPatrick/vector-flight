@@ -12,7 +12,7 @@ for(const [team,x] of [[1,Math.PI*2*A.R-10],[2,19],[2,85],[1,55],[2,150]]){
 const [pilot,victim]=w.planes
 A.input(w,pilot.id,{fire:true})
 A.step(w,.035)
-assert.deepEqual(w.planes.map(p=>p.hp),[15,10,12,12,15])
+assert.deepEqual(w.planes.map(p=>p.hp),[1500,1000,1200,1200,1500])
 A.input(w,pilot.id,{})
 A.step(w,2)
 A.input(w,pilot.id,{fire:true})

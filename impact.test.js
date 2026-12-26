@@ -19,7 +19,7 @@ function round(w,p,x,a=0,y=0){
  A.step(w,3.02);assert(!t.dead)
  Object.assign(t,{x:2000,y:0})
  A.input(w,t.id,{fire:true});round(w,p,1991)
- A.step(w,.02);assert.equal(t.hp,15);assert.equal(t.missileId,null)
+ A.step(w,.02);assert.equal(t.hp,1500);assert.equal(t.missileId,null)
  w.missiles=[];p.missileId=null
  q.x=t.x;A.step(w,.01);assert(!q.dead&&!t.dead);q.x=1500
  A.step(w,1.9);assert.equal(t.missileId,null)
@@ -61,11 +61,11 @@ console.log('Grace, assist, ram scoring, seam interception, near miss and gravit
  const [w,p,q,t]=setup()
  t.safeUntil=2
  round(w,p,t.x-9)
- A.step(w,.01);assert.equal(t.hp,15)
+ A.step(w,.01);assert.equal(t.hp,1500)
  A.input(w,p.id,{})
  w.missiles=[]
  round(w,p,t.x-9).age=4.999
- A.step(w,.01);assert.equal(t.hp,15)
+ A.step(w,.01);assert.equal(t.hp,1500)
  t.hp=5;t.safeUntil=0
  round(w,p,t.x-9);A.step(w,.01)
  assert.equal(p.score,1);assert.equal(p.assists,0)

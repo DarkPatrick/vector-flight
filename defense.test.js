@@ -7,9 +7,9 @@ function setup(){
  Object.assign(q,{x:2000,y:0,a:0})
  w.defenses=B
  B.populate(w)
- for(let i=0;i<=2;i++)assert.equal(w.planets.filter(b=>b.team===i).length,3)
+ for(let i=0;i<=2;i++)assert.equal(w.planets.filter(b=>b.team===i).length,1)
  const pl=w.planets[0],b=pl.bases[0]
- Object.assign(pl,{x:500,y:0,r:150,bases:[b]})
+ Object.assign(pl,{x:500,y:0,r:150,margin:52,bases:[b]})
  Object.assign(b,{x:350,y:0,nextFire:999})
  T.init(pl);w.planets=[pl]
  return {w,p,q,b,pl}
@@ -23,7 +23,7 @@ for(const ally of [true,false]){
 {
  const {w,p,b}=setup()
  p.x=320;F.activate(p,0);F.activate(b,0);A.step(w,.01)
- assert(p.dead);assert.equal(b.hp,185)
+ assert(p.dead);assert.equal(b.hp,18500)
 }
 {
  const {w,p,pl}=setup()
@@ -46,7 +46,7 @@ for(const ally of [true,false]){
  A.input(w,p.id,{switchWeapon:true});A.step(w,.01)
  assert.equal(p.ready,ready);assert.equal(p.nextLaunch,nextLaunch)
  assert.equal(p.weapon,'straight')
- for(const hp of [15,10]){
+ for(const hp of [1500,1000]){
    w.missiles.push({x:p.x-9,y:0,a:0,owner:q.id,kind:'straight',age:0,id:w.nextMissileId++})
    A.step(w,.01);assert.equal(p.hp,hp)
  }
@@ -68,7 +68,7 @@ for(const ally of [true,false]){
  B.tick(w,.01);assert.equal(w.missiles.length,0)
  pl.shield=0;pl.restore=40
  w.missiles.push({id:901,owner:p.id,x:290,y:0,a:0,age:0,kind:'straight'})
- A.step(w,.08);assert.equal(b.hp,200);assert(b.ready>15&&!F.active(b,w.time))
+ A.step(w,.08);assert.equal(b.hp,20000);assert(b.ready>15&&!F.active(b,w.time))
 }
 console.log('Ramming, field, two cooldowns, horizon, friendly bases and returning salvo OK')
 {
@@ -76,7 +76,7 @@ console.log('Ramming, field, two cooldowns, horizon, friendly bases and returnin
  p.bot=true
  w.missiles.push({id:900,owner:q.id,x:140,y:0,a:Math.PI,age:0,kind:'straight',speed:900})
  A.step(w,.01);assert(F.active(p,w.time))
- A.step(w,.15);assert.equal(p.hp,15);assert(!F.active(p,w.time))
+ A.step(w,.15);assert.equal(p.hp,1500);assert(!F.active(p,w.time))
 }
 
 for(const kind of ['homing','straight']){
@@ -100,7 +100,7 @@ for(const kind of ['homing','straight']){
  A.step(w,.22)
  assert.equal(w.missiles.length,0)
  assert.equal(pl.shield,10)
- assert.equal(b.hp,200)
+ assert.equal(b.hp,20000)
  assert.equal(pl.ground.count,initial)
  assert(Math.abs(A.relative(pl,w.explosions[0]).d-pl.r-52)<2.1)
 }

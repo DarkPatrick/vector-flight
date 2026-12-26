@@ -225,7 +225,7 @@
       var tt = s * dt;
       if(s>0)arena.flyStraight(m,dt,snapshot.planets);
       for(const b of snapshot.planets||[]){
-        if(!b.dead && b.shield>0 && arena.relative(m,b).d<=b.r+52)return false;
+        if(!b.dead && b.shield>0 && arena.relative(m,b).d<=b.r+(b.margin||52))return false;
         if(!b.dead && arena.relative(m,b).d<(b.extent||b.r)+30 && (terrain.solid(b,m) || b.bases.some(u=>u.hp>0&&arena.relative(m,u).d<=26)))return false;
       }
 
@@ -263,7 +263,7 @@
       var p = snapshot.planes[i];
       if (p && p.id === selfId) { self = p; break; }
     }
-    if (!self || isDead(self)) return null; // no lock while dead
+    if (!self || self.weapon==='planetary' || isDead(self)) return null; // no lock while dead
 
     var sx = num(self.x, 0), sy = num(self.y, 0), sa = num(self.a, 0);
     var straight = self.weapon === 'straight';

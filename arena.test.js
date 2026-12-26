@@ -68,7 +68,7 @@ test('create returns mutable world with snapshot shape', () => {
     assert.ok(Number.isFinite(p.x) && p.x >= 0 && p.x < WORLD);
     assert.ok(Number.isFinite(p.y) && Math.abs(p.y) <= WORLD/4);
     assert.ok(Number.isFinite(p.a));
-    assert.ok(p.hp >= 0 && p.hp <= 15);
+    assert.ok(p.hp >= 0 && p.hp <= 1500);
     assert.ok(Number.isFinite(p.score));
     assert.ok(!('token' in p), 'tokens are server-only');
   }
@@ -347,7 +347,7 @@ test('combat: damage, kills, score, respawn within ~3s', () => {
     const s = arena.snapshot(w);
     for (const p of s.planes) {
       if (!startScores.has(p.id)) startScores.set(p.id, p.score);
-      if (p.hp < 15 && p.hp > 0) sawDamage = true;
+      if (p.hp < 1500 && p.hp > 0) sawDamage = true;
       if (p.score > (startScores.get(p.id) || 0)) sawKill = true;
       if (p.hp === 0 && deadId === null) {
         deadId = p.id;

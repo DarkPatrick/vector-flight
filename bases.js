@@ -6,7 +6,7 @@
  * Exports: populate(w), tick(w, dt), impact(w, m), blast(w, m)
  *
  * Operator contract (per substep, after arena.join):
- *   populate(w)   once, builds w.planets (9 spaced disks with rim bases)
+ *   populate(w)   once, builds w.planets (3 spaced disks with rim bases)
  *   tick(w, dt)   updates shields, runs base salvos into w.missiles
  *   ram(w, p)    resolve hull contact with bases and terrain
  *   impact(w, m)  boolean: did the missile touch a structure? caller explodes
@@ -24,16 +24,16 @@
   const TWO_PI = Math.PI * 2;
   const HALF_PI = Math.PI / 2;
 
-  const PLANET_COUNT = 9;
-  const PLANET_R_MIN = 130;
-  const PLANET_R_MAX = 200;
+  const PLANET_COUNT = 3;
+  const PLANET_R_MIN = 800;
+  const PLANET_R_MAX = 800;
   const fields=typeof module==='object'?require('./fields'):window.VectorFields;
   const terrain=typeof module==='object'?require('./terrain.js'):window.VectorTerrain;
-  const PLANET_GAP = 1250;          // min center-to-center separation
-  const PLANET_AVOID_PLANES = 850; // keep centers away from starting planes
-  const BASE_MIN = 4;
+  const PLANET_GAP = 2450;          // min center-to-center separation
+  const PLANET_AVOID_PLANES = 1150; // keep centers away from starting planes
+  const BASE_MIN = 6;
   const BASE_MAX = 6;
-  const BASE_HP = 200;
+  const BASE_HP = 20000;
   const BASE_RADIUS = 26;
   const BASE_RANGE = 850;
   const BASE_COOLDOWN = 6;
@@ -42,9 +42,9 @@
   const STRAIGHT_SPEED = 900;
   const STRAIGHT_RANGE = 700;      // "predictable close" band
   const BLAST_DIRECT = 32;
-  const BLAST_DIRECT_DMG = 50;
+  const BLAST_DIRECT_DMG = 5000;
   const BLAST_SPLASH = 105;
-  const BLAST_SPLASH_DMG = 20;
+  const BLAST_SPLASH_DMG = 2000;
   const RETRIES = 240;
 
   /* ---------------------------------------------------------------- */
@@ -140,7 +140,7 @@
         id: planets.length + 1,
         x: best.c.x,
         y: best.c.y,
-        r: best.r,
+        r: best.r, margin:180,
         dead: false,
         bases: []
       };
@@ -179,7 +179,7 @@
     for(const pl of w.planets||[]){
       if(pl.dead||rel(pl,p).d>(pl.extent||pl.r)+40)continue;
       for(const b of pl.bases)if(alive(b)&&rel(b,p).d<=BASE_RADIUS+10){
-        damage(b,15);fields.recharge(pl,w.time);return true;
+        damage(b,1500);fields.recharge(pl,w.time);return true;
       }
       for(let i=0;i<9;i++){
         const point=i?offset(p.x,p.y,10,i*Math.PI/4):p;
@@ -234,7 +234,7 @@
     const direct = rel(muzzle, target);
     const lead = leadPoint(base, target, STRAIGHT_SPEED);
     const leadRel = rel(muzzle, lead);
-    const straight = predictable(base, target, direct.a, leadRel.a, direct.d);
+    const straight = !!target.kind || predictable(base, target, direct.a, leadRel.a, direct.d);
     const kind = straight ? 'straight' : 'homing';
     const speed = straight ? STRAIGHT_SPEED : HOMING_SPEED;
     // Aim the two guns at opposite edges of the target silhouette.
@@ -253,24 +253,33 @@
         age: 0,
         turn: 0,
         aim: straight ? aim : null,
-        kind: kind,
+        kind: kind,hp:20,
         speed: speed
       });
     }
     base.nextFire = (w.time || 0) + BASE_COOLDOWN;
   }
 
-  function fireBases(w) {
+  const defense=typeof module==='object'?require('./defense'):window.VectorDefense;
+  function fireBases(w,dt) {
     const now = w.time || 0;
     for (const pl of w.planets) {
       if (pl.dead || !Array.isArray(pl.bases)) continue;
       for (const base of pl.bases) {
         if (!alive(base)) continue;
         if (typeof base.nextFire !== 'number') base.nextFire = now;
-        if (now + 1e-9 < base.nextFire) continue;
-        const target = pickTarget(w, base, pl);
-        if (!target) continue; // no shot: keep the salvo ready
-        fireSalvo(w, base, target, pl);
+        if(now+1e-9<(base.nextGun||0)&&now+1e-9<base.nextFire)continue;
+        const threat=defense.pick(w,base,pl,arena);
+        const target=threat?{...threat,vx:threat.speed*Math.cos(threat.a),vy:threat.speed*Math.sin(threat.a)}:pickTarget(w,base,pl);
+        if(!target)continue;
+        if(now+1e-9>=(base.nextGun||0)){
+          const tube=offset(base.x,base.y,29,rel(base,pl).a+Math.PI);
+          const aim=leadPoint(tube,target,1500);
+          (w.tracers??=[]).push({...tube,gun:true,owner:base.id,launchPlanet:pl.id,
+            a:rel(tube,aim).a,age:0,speed:1500});
+          base.nextGun=(base.nextGun>now-dt?base.nextGun:now)+.5;
+        }
+        if(now+1e-9>=base.nextFire)fireSalvo(w,base,target,pl);
       }
     }
   }
@@ -292,7 +301,7 @@
         }))fields.activate(b,w.time);
       }
     }
-    fireBases(w);
+    fireBases(w,d);
     return w;
   }
 
@@ -304,6 +313,13 @@
     if (!w || !m || !Array.isArray(w.planets)) return false;
     for (const pl of w.planets) {
       if (pl.dead) continue;
+      if(flight.kind==='planetary'){
+        if(flight.fuse==null && rel(pl,m).d<=(pl.extent||pl.r)+4 && terrain.solid(pl,m)){
+          flight.fuse=flight.age+1;
+        }
+        if(flight.fuse==null && pl.bases.some(b=>alive(b)&&rel(b,m).d<=BASE_RADIUS))return true;
+        continue;
+      }
       if(rounds.blocked(flight,pl,rel(pl,m).d))return true;
       if (rel(pl,m).d>(pl.extent||pl.r)+30) continue;
       if (Array.isArray(pl.bases)) {
@@ -322,12 +338,30 @@
    * Explosion damage, applied once per structure before the missile is
    * removed. Only the launch field permits outbound fire.
    */
+  function buried(w,m){
+    return w.planets.some(pl=>!pl.dead && terrain.solid(pl,m));
+  }
+
+  function hitGun(w,shot){
+    for(const pl of w.planets){
+      if(pl.dead)continue;
+      if(rounds.blocked(shot,pl,rel(pl,shot).d))return;
+      for(const b of pl.bases){
+        if(!alive(b)||b.id===shot.owner||rel(b,shot).d>BASE_RADIUS)continue;
+        if(!fields.absorb(b,w.time))damage(b,2);
+        fields.recharge(pl,w.time);
+        return;
+      }
+    }
+  }
+
   function blast(w, m) {
     if (!w || !m || !Array.isArray(w.planets)) return w;
+    const drill=m.kind==='planetary';
     for (const pl of w.planets) {
       if (pl.dead) continue;
-      if(pl.shield>0 && !(m.launchPlanet!=null && m.launchPlanet===pl.id && !m.exited)){
-        if(rel(pl,m).d<=pl.r+52+1e-6)fields.intercept(pl,w.time);
+      if(!drill && pl.shield>0 && !(m.launchPlanet!=null && m.launchPlanet===pl.id && !m.exited)){
+        if(rel(pl,m).d<=pl.r+(pl.margin||52)+1e-6)fields.intercept(pl,w.time);
         continue;
       }
 
@@ -335,19 +369,25 @@
         for (const b of pl.bases) {
           if (!alive(b)) continue;
           const d = rel(m, b).d;
+          if(drill){
+            if(d<=BASE_RADIUS)damage(b,2*BLAST_DIRECT_DMG);
+            else if(m.underground&&d<=315)damage(b,2*BLAST_SPLASH_DMG);
+            continue;
+          }
           if(d<=BLAST_SPLASH && fields.absorb(b,w.time))continue;
           if (d <= BLAST_DIRECT) damage(b, BLAST_DIRECT_DMG);
           else if (d <= BLAST_SPLASH) damage(b, BLAST_SPLASH_DMG);
         }
       }
 
-      if(rel(m,pl).d<(pl.extent||pl.r)+26)terrain.carve(pl,m);
+      if(drill){if(m.underground&&terrain.solid(pl,m))terrain.carve(pl,m,315)}
+      else if(rel(m,pl).d<(pl.extent||pl.r)+26)terrain.carve(pl,m);
       if(!pl.bases.some(alive))fields.recharge(pl,w.time);
     }
     return w;
   }
 
-  const api = { ram, populate: populate, tick: tick, impact: impact, blast: blast };
+  const api = { buried,hitGun,ram, populate: populate, tick: tick, impact: impact, blast: blast };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof window !== 'undefined') window.VectorBases = api;
 })();

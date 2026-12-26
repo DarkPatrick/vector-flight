@@ -90,7 +90,7 @@
     const dist = num(d, 0);
     const home = m.launchPlanet != null && pl.id === m.launchPlanet;
 
-    if (dist > num(pl.r, 0) + SHIELD_MARGIN) {
+    if (dist > num(pl.r, 0) + (pl.margin||SHIELD_MARGIN)) {
       if (home) m.exited = true;
       return false;
     }

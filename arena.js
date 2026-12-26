@@ -27,7 +27,7 @@ const POLE_Y = HALF_PI * R;       // |y| at either pole
 
 const MAX_ENTITIES = 10;      // hard ceiling: humans + bots
 const MAX_HUMANS = 10;        // 11th human is rejected
-const MAX_HP = 15;
+const MAX_HP = 1500;
 
 const COAST_DRAG = 0.06;       // gentle passive drag while coasting (no input)
 const LAUNCH_INTERVAL = 2;
@@ -49,8 +49,8 @@ const BRAKE_DRAG = 0.4;        // total 1/s drag while braking (replaces DRAG, o
 
 const DIRECT_HIT_RADIUS = 22;
 const SPLASH_RADIUS = 105;
-const DIRECT_HIT_DAMAGE = 5;
-const SPLASH_DAMAGE = 3;
+const DIRECT_HIT_DAMAGE = 500;
+const SPLASH_DAMAGE = 300;
 
 const RESPAWN_DELAY = 3;      // s
 const EXPLOSION_LIFETIME = 0.5;
@@ -312,7 +312,7 @@ function makePlane(world, name, team, bot) {
     respawnAt: 0,
     missileId: null,
     nextLaunch: 0,
-    weapon: 'homing',        // 'homing' (default) | 'straight'
+    weapon: 'homing',        // 'homing' (default) | 'straight' | 'planetary'
     firePressed: 0,          // queued false->true rising edges, consumed per substep
     switchPressed: 0,        // queued switchWeapon rising edges
     fireLatch: false,        // held fire consumed by a manual detonation
@@ -483,6 +483,7 @@ function applyKeys(p, k) {
   p.keys.left = !!k.left;
   p.keys.right = !!k.right;
   p.keys.thrust = !!k.thrust;
+  p.keys.gun = !!k.gun;
   p.keys.brake = !!k.brake;
   p.keys.fire = fire;
   p.keys.switchWeapon = sw;
@@ -549,7 +550,7 @@ function removeMissileByOwner(world, planeId) {
   if (m) removeMissile(world, m.id);
 }
 
-/** one active missile per pilot across both weapon kinds */
+/** one active missile per pilot across all weapon kinds */
 function findMissileById(world, missileId) {
   if (missileId == null) return null;
   return world.missiles.find((m) => m.id === missileId) || null;
@@ -558,15 +559,15 @@ function findMissileById(world, missileId) {
 function tryFire(world, p) {
   if (p.dead || p.hp <= 0) return false;
   if (p.missileId != null || world.time + 1e-9 < p.nextLaunch) return false;
-  const kind = p.weapon === 'straight' ? 'straight' : 'homing';
+  const kind = p.weapon || 'homing';
   const m = {
     id: world.nextMissileId++,
     owner: p.id,
-    kind: kind,
+    kind: kind, hp:20,
     x: p.x,
     y: p.y,
     a: p.a,
-    speed: kind === 'straight' ? STRAIGHT_MISSILE_SPEED : MISSILE_SPEED,
+    speed: kind==='planetary'? MISSILE_SPEED/2 : kind === 'straight' ? STRAIGHT_MISSILE_SPEED : MISSILE_SPEED,
     turn: 0,
     age: 0
   };
@@ -601,8 +602,8 @@ function firePress(world, p) {
 /** Toggle weapon on a rising edge only; switching away from homing detonates it. */
 function switchWeapon(world, p) {
   if (p.dead || p.hp <= 0) return;
-  const wasHoming = p.weapon !== 'straight';
-  p.weapon = wasHoming ? 'straight' : 'homing';
+  const wasHoming = p.weapon === 'homing';
+  p.weapon = wasHoming ? 'straight' : p.weapon==='straight'?'planetary':'homing';
   if (wasHoming && p.missileId != null) {
     const m = findMissileById(world, p.missileId);
     if (m && m.kind === 'homing') { explode(world, m, null); p.fireLatch = true; }
@@ -691,21 +692,24 @@ function hullTime(p,from,start,m,size){
 
 /** direct === null means splash only (timeout or manual detonation). */
 function explode(world, m, direct) {
+  const drill=m.kind==='planetary';
+  m.underground=drill && !!world.defenses?.buried?.(world,m);
+  const radius=drill?(m.underground?315:0):SPLASH_RADIUS;
   if(world.defenses) world.defenses.blast(world,m);
-  world.explosions.push({ x: m.x, y: m.y, t: EXPLOSION_LIFETIME });
+  world.explosions.push({ x: m.x, y: m.y, radius, t: EXPLOSION_LIFETIME });
   for (const p of world.planes) {
     if (p.dead || p.hp <= 0) continue;
     if (p.id === m.owner) continue; // owner is always immune
     if (direct && p.id === direct.id) {
-      applyDamage(world, p, DIRECT_HIT_DAMAGE, m.owner);
-    } else if (sphereDist(m.x, m.y, p.x, p.y) <= SPLASH_RADIUS) {
-      applyDamage(world, p, SPLASH_DAMAGE, m.owner);
+      applyDamage(world, p, DIRECT_HIT_DAMAGE*(drill?2:1), m.owner, drill);
+    } else if (radius && sphereDist(m.x, m.y, p.x, p.y) <= radius) {
+      applyDamage(world, p, SPLASH_DAMAGE*(drill?2:1), m.owner, drill);
     }
   }
   removeMissile(world, m.id);
 }
 
-// Trim toward the predicted intercept, with a ten-degree lifetime budget.
+// Trim toward the predicted intercept, with a thirty-degree lifetime budget.
 function bend(m,dt,planets,speed){
   if(!planets?.length)return speed;
   const g=physics.gravity(m,planets,relative);
@@ -730,11 +734,13 @@ function flyStraight(m,dt,planets){
 }
 function updateMissiles(world, dt, previous) {
   const paths=[],events=[];
-  for(const m of world.missiles){
+  for(const m of world.missiles.concat(world.tracers||[])){
     const start={x:m.x,y:m.y};
     m.age += dt;
 
-    if (m.kind === 'straight') {
+    if(m.gun || m.kind==='planetary'){
+      advance(m,m.speed*dt,m.a);
+    }else if (m.kind === 'straight') {
       // great-circle ballistics: full speed, limited course trim
       m.turn = 0;
       m.speed = STRAIGHT_MISSILE_SPEED;
@@ -753,7 +759,7 @@ function updateMissiles(world, dt, previous) {
     const path=relative(start,m);
     const track={m,start,path};
     paths.push(track);
-    if(world.defenses && world.planets.some(b=>!b.dead && relative(start,b).d < (b.extent||b.r)+56+path.d)){
+    if(world.defenses && world.planets.some(b=>!b.dead && relative(start,b).d < Math.max(b.extent||0,b.r)+182+path.d)){
       const n=Math.ceil(path.d/2);
       for(let j=1;j<=n;j++){
         const point={...start,owner:m.owner,age:m.age};
@@ -767,11 +773,12 @@ function updateMissiles(world, dt, previous) {
       const t=hullTime(p,previous.get(p)||p,start,m,p.id===world.playerId?15:12);
       if(t<=1)events.push({t,a:track,direct:p});
     }
-    if(m.age+1e-9>=MISSILE_LIFETIME)events.push({t:1,a:track});
+    if(m.age+1e-9>=(m.gun?1:m.fuse??MISSILE_LIFETIME))events.push({t:1,a:track});
   }
   // Project both endpoints into the same local frame, including at the seam.
   for(let i=0;i<paths.length;i++)for(let j=i+1;j<paths.length;j++){
     const a=paths[i],b=paths[j],r=relative(a.start,b.start);
+    if((a.m.gun && b.m.gun)||((a.m.gun||b.m.gun)&&a.m.owner===b.m.owner))continue;
     if(r.d>a.path.d+b.path.d+8)continue;
     const end=relative(a.start,b.m);
     const x=r.d*Math.cos(r.a),y=r.d*Math.sin(r.a);
@@ -781,8 +788,24 @@ function updateMissiles(world, dt, previous) {
     if(t!=null)events.push({t,a,b});
   }
   const spent=new Set();
-  for(const {a,b,t,direct,ground} of events.sort((u,v)=>u.t-v.t)){
+  for(let {a,b,t,direct,ground} of events.sort((u,v)=>u.t-v.t)){
     if(spent.has(a)||spent.has(b)||direct?.dead)continue;
+    const bullet=a.m.gun?a:b?.m.gun?b:null;
+    if(bullet){
+      const shot=bullet.m;
+      const point={...shot,x:bullet.start.x,y:bullet.start.y};
+      advance(point,bullet.path.d*t,bullet.path.a);
+      if(ground && !world.defenses.impact(world,point,shot))continue;
+      spent.add(bullet);
+      world.tracers.splice(world.tracers.indexOf(shot),1);
+      if(direct)applyDamage(world,direct,2,shot.owner);
+      if(ground)world.defenses.hitGun(world,point);
+      if(!b)continue;
+      const target=bullet===a?b:a;
+      target.m.hp=(target.m.hp??20)-2;
+      if(target.m.hp>0)continue;
+      a=target;b=null;
+    }
     for(const track of b?[a,b]:[a]){
       const {m,start,path}=track;
       const point={...start,owner:m.owner,age:m.age};
@@ -799,9 +822,9 @@ function updateMissiles(world, dt, previous) {
 /* damage / death / respawn                                            */
 /* ------------------------------------------------------------------ */
 
-function applyDamage(world, p, amount, killerId) {
+function applyDamage(world, p, amount, killerId, pierce=false) {
   if (p.dead || p.hp <= 0) return;
-  if(protectedNow(world,p)||shields.absorb(p,world.time))return;
+  if(protectedNow(world,p)||(!pierce && shields.absorb(p,world.time)))return;
   const source=world.planes.find(q=>q.id===killerId);
   if(source && isEnemyPlane(world,source,p))p.attackers.add(source.id);
   p.hp -= amount;
@@ -838,6 +861,7 @@ function respawn(world, p) {
   let spawn = pickSpawn(world, p);
   for(let n=0;n<40 && world.planets?.some(b=>!b.dead && relative(b,spawn).d<b.r+400);n++)spawn=randPoint();
   p.dead = false;
+  p.nextGun=0;
   p.hp = MAX_HP;
   p.x = spawn.x;
   p.y = spawn.y;
@@ -1105,7 +1129,7 @@ function botThink(world, bot) {
     const bearing=base?relative(bot,base).a:r.a;
     const aim=normAngle(bearing-bot.a);
     if(!friendly && bot.missileId==null && Math.abs(aim)<0.08 && !allyInFiringLane(world,bot,r.d)){
-      bot.weapon='straight'; k.fire=true;
+      bot.weapon=body.shield>0?'planetary':'straight'; k.fire=true;
     }
     const turn=close||friendly?normAngle(r.a+(normAngle(bot.a-r.a)>=0?1:-1)*1.95-bot.a):aim;
     k.left=turn<-.035;k.right=turn>.035;
@@ -1246,6 +1270,17 @@ function substep(world, dt) {
   for (const p of world.planes) {
     if (p.dead) continue;
     handleWeapons(world, p);
+    if(protectedNow(world,p)||world.time+1e-9<(p.nextGun||0))continue;
+    const firing=p.bot ? !allyInFiringLane(world,p,900) &&
+      [...world.missiles,...world.planes].some(q=>{
+        if(q.dead||(q.kind?!isEnemyOfOwner(world,q.owner,p):!isEnemyPlane(world,p,q)))return false;
+        const r=relative(p,q);
+        return r.d<900 && Math.abs(normAngle(r.a-p.a))<.055;
+      }) : p.keys.gun;
+    if(firing){
+      (world.tracers??=[]).push({gun:true,owner:p.id,x:p.x,y:p.y,a:p.a,age:0,speed:1500});
+      p.nextGun=(p.nextGun>world.time-dt?p.nextGun:world.time)+.5;
+    }
   }
 
   updateMissiles(world, dt,previous);
@@ -1292,21 +1327,22 @@ function snapshot(world) {
       speed: p.speed == null
         ? Math.sqrt((p.vx || 0) * (p.vx || 0) + (p.vy || 0) * (p.vy || 0))
         : p.speed,
-      weapon: p.weapon === 'straight' ? 'straight' : 'homing',
+      weapon: p.weapon || 'homing',
       hp: p.hp,
       score: p.score, deaths:p.deaths, assists:p.assists, teamKills:p.teamKills, grace:Math.max(0,(p.safeUntil||0)-world.time)
     })),
+    tracers:(world.tracers||[]).map(t=>({...t})),
     missiles: world.missiles.map((m) => ({
       id: m.id,
-      remaining: Math.max(0, MISSILE_LIFETIME - m.age),
+      remaining: Math.max(0, (m.fuse??MISSILE_LIFETIME) - m.age),
       owner: m.owner,
-      kind: m.kind === 'straight' ? 'straight' : 'homing',
+      kind: m.kind || 'homing', hp:m.hp??20,
       x: m.x,
       y: m.y,
       a: m.a,
       speed: m.speed == null ? MISSILE_SPEED : m.speed
     })),
-    explosions: world.explosions.map((e) => ({ x: e.x, y: e.y, t: e.t }))
+    explosions: world.explosions.map((e) => ({ x: e.x, y: e.y, radius:e.radius, t: e.t }))
   };
 }
 

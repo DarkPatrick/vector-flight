@@ -7,13 +7,13 @@ for(const kind of ['homing','straight']){
  Object.assign(t,{x:35,y:0,a:0})
  A.input(w,id,{fire:true})
  A.step(w,.05)
- assert.equal(t.hp,10)
+ assert.equal(t.hp,1000)
  A.input(w,id,{fire:true,switchWeapon:true})
  A.step(w,1.94)
- assert.equal(t.hp,10)
+ assert.equal(t.hp,1000)
  assert.ok(A.snapshot(w).planes[0].cooldown>0)
- A.step(w,.1)
- assert.equal(t.hp,5)
+ A.step(w,.2)
+ assert.equal(t.hp,kind==='straight'?0:500)
 }
 const world=A.create(false,0)
 const id=A.join(world,'a',0)
@@ -22,8 +22,8 @@ Object.assign(p,{x:0,y:0,a:0,vx:390,vy:0,speed:390})
 A.input(world,id,{right:true,thrust:true})
 A.step(world,.1)
 assert.ok(p.a-p.frame<.22 && p.a-p.frame>.16)
-const me={id:1,team:1,hp:15,x:0,y:0,a:0,weapon:'straight'}
-const target={id:2,team:2,hp:15,x:760,y:0,vx:0,vy:240}
+const me={id:1,team:1,hp:1500,x:0,y:0,a:0,weapon:'straight'}
+const target={id:2,team:2,hp:1500,x:760,y:0,vx:0,vy:240}
 const snap={planes:[me,target],missiles:[],teams:true}
 const lead=S.solve(snap,1)
 assert(!lead.fire && lead.aim.y>200)

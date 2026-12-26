@@ -181,7 +181,7 @@
       <button id="offline" type="submit">НАЧАТЬ ПОЛЁТ</button>
     </form>
     <p class="help"><b>W / S</b> тяга и тормоз · <b>A / D</b> поворот<br>
-    <b>F</b> щит · <b>Q</b> ракета · <b>Пробел</b> огонь<br>
+    <b>F</b> щит · <b>Q</b> ракета · <b>Пробел</b> пуск · <b>G</b> пулемёт (держать)<br>
     <b>Tab</b> статистика боя · Повторный выстрел или смена оружия взрывает ракету с наведением.<br>
     Для ракеты с малой коррекцией совместите прицел + с ромбом ◇. По сигналу <b>ОГОНЬ</b> нажмите пробел.<br>
     <span class="warning">Союзники получают урон. Фиолетовые базы стреляют по всем.</span></p>
@@ -202,6 +202,7 @@
     <button type="button" data-key="right" aria-label="вправо">▶</button>
   </div>
   <div class="grp">
+    <button type="button" style="position:absolute;right:14px;bottom:100%;color:#ffd166" data-key="gun" aria-label="пулемёт">G</button>
     <button type="button" data-key="field" aria-label="силовое поле">F</button>
     <button type="button" data-key="brake" aria-label="тормоз">▼</button>
     <button type="button" data-key="thrust" aria-label="тяга">▲</button>
@@ -218,6 +219,7 @@
 <script src="arena.js"></script>
 <script src="debris.js"></script>
 <script src="terrain.js"></script>
+<script src="defense.js"></script>
 <script src="bases.js"></script>
 <script src="sight.js"></script>
 <script src="client.js"></script>

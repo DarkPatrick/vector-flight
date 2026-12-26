@@ -41,7 +41,7 @@ function makePlane(w, x, y, opts) {
     name: 't', team: 0, bot: false,
     x: x, y: y, a: 0, frame: 0,
     speed: 0, vx: 0, vy: 0,
-    hp: 15, score: 0, dead: false, respawnAt: 0,
+    hp: 1500, score: 0, dead: false, respawnAt: 0,
     missileId: null, nextLaunch: 0, weapon: 'homing',
     firePressed: 0, switchPressed: 0, fireLatch: false, forceFirePress: false,
     keys: { left: false, right: false, thrust: false, brake: false, fire: false, switchWeapon: false }
@@ -124,17 +124,17 @@ function rimSetup(seed) {
   });
 
   assert.ok(Array.isArray(w.planets), 'w.planets is an array');
-  assert.equal(w.planets.length, 9, 'nine disks');
+  assert.equal(w.planets.length, 3, 'three disks');
 
   const seen = new Set();
   for (const pl of w.planets) {
     assert.ok(pl.id > 0, 'planet id positive');
     assert.ok(!seen.has(pl.id), 'planet ids unique');
     seen.add(pl.id);
-    assert.ok(pl.r >= 130 && pl.r <= 200, 'r within 130..200');
+    assert.ok(pl.r === 800, 'radius 800');
     assert.ok(!('hp' in pl)&&pl.ground.count>0);
     assert.ok(Array.isArray(pl.bases), 'bases array');
-    assert.ok(pl.bases.length >= 4 && pl.bases.length <= 6, '4..6 bases');
+    assert.ok(pl.bases.length === 6, 'six bases');
 
     const bids = new Set();
     const angles = [];
@@ -142,7 +142,7 @@ function rimSetup(seed) {
       assert.ok(b.id < 0, 'base id negative');
       assert.ok(!bids.has(b.id), 'base ids unique');
       bids.add(b.id);
-      assert.equal(b.hp, 200, 'base hp 200');
+      assert.equal(b.hp, 20000, 'base hp 200');
       const rel = arena.relative({ x: pl.x, y: pl.y }, b);
       assert.ok(Math.abs(rel.d - pl.r) < 1, 'base sits on the rim');
       angles.push(rel.a);
@@ -182,7 +182,7 @@ function rimSetup(seed) {
     bases.populate(w);
     return w;
   });
-  assert.ok(Array.isArray(w.planets) && w.planets.length === 9, 'populate works with no planes');
+  assert.ok(Array.isArray(w.planets) && w.planets.length === 3, 'populate works with no planes');
 })();
 
 /* ------------------------------------------------------------------ */
@@ -381,7 +381,7 @@ function rimSetup(seed) {
     const m = makeMissile(w, 999, b.x, b.y, 0);
     const hp0 = b.hp;
     bases.blast(w, m);
-    assert.equal(b.hp, hp0 - 50, 'base within 32 takes 50');
+    assert.equal(b.hp, hp0 - 5000, 'base within 32 takes 50');
   }
   // base within 105 but outside 32 takes 20
   {
@@ -390,7 +390,7 @@ function rimSetup(seed) {
     const m = makeMissile(w, 999, spot.x, spot.y, 0);
     const hp0 = b.hp;
     bases.blast(w, m);
-    assert.equal(b.hp, hp0 - 20, 'base within 105 (outside 32) takes 20');
+    assert.equal(b.hp, hp0 - 2000, 'base within 105 (outside 32) takes 20');
   }
   // clamp at 0
   {
@@ -417,7 +417,7 @@ function rimSetup(seed) {
  bases.blast(w,m)
  assert(pl.ground.count<old && pl.ground.count>0)
  assert(!bases.impact(w,m))
- assert.equal(b.hp,200)
+ assert.equal(b.hp,20000)
  const left=pl.ground.count
  pl.dead=true
  bases.blast(w,makeMissile(w,999,b.x,b.y,0))
@@ -431,7 +431,7 @@ function rimSetup(seed) {
   const m = makeMissile(w, b.id, b.x, b.y, 0);
   bases.blast(w, m);
   assert(pl.ground.count<hp0);
-  assert.equal(b.hp,bHp0-50);
+  assert.equal(b.hp,bHp0-5000);
 })();
 
 (function testBlastNoPlanets() {
