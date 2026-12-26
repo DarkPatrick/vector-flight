@@ -303,6 +303,28 @@
     ctx.closePath();
   }
 
+  function drawTitan(ctx,x,y,a,tint,thrust){
+    ctx.save();ctx.translate(x,y);ctx.rotate(a);
+    ctx.strokeStyle=tint;ctx.lineWidth=1.5;ctx.lineJoin='round';
+    function plate(fill,points){
+      ctx.fillStyle=fill;ctx.beginPath();
+      for(const [u,v] of points)ctx.lineTo(u,v);
+      ctx.closePath();ctx.fill();ctx.stroke();
+    }
+    for(const side of [-1,1]){
+      ctx.save();ctx.scale(1,side);
+      if(thrust)plate('#ff8040',[[-13,6],[-25,9],[-13,12]]);
+      plate('#152338',[[-15,5],[-13,15],[-7,18],[6,16],[11,8],[6,3]]);
+      ctx.fillStyle='#324660';ctx.fillRect(2,9,16,6);ctx.strokeRect(2,9,16,6);
+      ctx.fillStyle=tint;ctx.fillRect(16,8,4,8);
+      ctx.fillStyle='#fff4bf';ctx.fillRect(18,10,2,4);
+      ctx.restore();
+    }
+    plate('#233852',[[-17,-5],[-5,-10],[8,-7],[19,0],[8,7],[-5,10],[-17,5]]);
+    plate('#ffce74',[[0,-4],[10,0],[0,4],[-5,0]]);
+    ctx.restore();
+  }
+
   function drawJet(ctx, x, y, a, size, color, thrust, glow) {
     ctx.save();
     ctx.translate(x, y);
@@ -424,19 +446,20 @@
         drawTrail(ctx, trail, cam, w, h, color);
         if(r.grace>0)ring(ctx,px,py,28,'#ffdb85',r.grace/2);
         if(r.field>0)ring(ctx,px,py,r.boss?29:22,'#71deff',r.field/3);
-        drawJet(ctx, px, py, heading(cam,r), r.boss?20:id === selfId ? 15 : 12, color, thrusting(view, id), id === selfId);
+        if(r.boss)drawTitan(ctx,px,py,heading(cam,r),color,thrusting(view,id));
+        else drawJet(ctx, px, py, heading(cam,r), id === selfId ? 15 : 12, color, thrusting(view, id), id === selfId);
 
         var bw = r.boss?56:34;
         var frac = clamp(r.hp / (r.boss?15000:MAX_HP), 0, 1);
         ctx.fillStyle = 'rgba(6,16,28,0.75)';
-        ctx.fillRect(px - bw / 2, py - 26, bw, 4);
+        ctx.fillRect(px - bw / 2, py - (r.boss?36:26), bw, 4);
         ctx.fillStyle = frac > 0.5 ? COLORS.self : frac > 0.25 ? '#ffd166' : COLORS.enemy;
-        ctx.fillRect(px - bw / 2, py - 26, bw * frac, 4);
+        ctx.fillRect(px - bw / 2, py - (r.boss?36:26), bw * frac, 4);
 
         ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = id === selfId ? COLORS.self : 'rgba(210,240,255,0.8)';
-        ctx.fillText(r.name + (r.bot && !r.boss ? ' [БОТ]' : ''), px, py - 32);
+        ctx.fillText(r.name + (r.bot && !r.boss ? ' [БОТ]' : ''), px, py - (r.boss?42:32));
         ctx.textAlign = 'left';
       }
     });
@@ -737,6 +760,7 @@
     ctx.save();
     ctx.translate(pos.x*edge,pos.y*edge);
     if(edge===1){
+      if(target.boss)ctx.scale(1.48,1.48);
       for(const x of [-1,1]) for(const y of [-1,1]){
         ctx.beginPath();ctx.moveTo(x*11,y*19);ctx.lineTo(x*19,y*19);ctx.lineTo(x*19,y*11);ctx.stroke();
       }
@@ -944,7 +968,7 @@
     function refreshScores(){
       if(!scores||scores.hidden||!state.snap)return;
       const snap=state.snap;
-      const key=JSON.stringify([state.id,snap.teams,snap.planes.map(p=>[p.id,p.name,p.team,p.score,p.deaths,p.assists,p.teamKills,p.hp>0])]);
+      const key=JSON.stringify([state.id,snap.teams,snap.baseDamage,snap.planes.map(p=>[p.id,p.name,p.team,p.score,p.bossDamage,p.deaths,p.assists,p.teamKills,p.hp>0])]);
       if(key===statsKey)return;
       statsKey=key;
       results.replaceChildren();
@@ -952,20 +976,25 @@
       const boss=snap.planes.find(p=>p.boss);
       if(boss)groups.push({team:3,rows:[boss],total:boss.score});
       for(const group of groups){
+        const bases=snap.baseDamage?.[group.team]||0;
         if(group.team){
           const tr=results.insertRow();tr.className='group';
-          const th=doc.createElement('th');th.colSpan=5;
+          const th=doc.createElement('th');th.colSpan=6;
           th.style.setProperty('--team',group.team===3?'#ffb339':group.team===1?'var(--cyan)':'var(--coral)');
           th.textContent=group.team===3?'НЕЙТРАЛЬНЫЙ БОСС':group.team===1?'БИРЮЗА':'КОРАЛЛ';
-          const total=doc.createElement('strong');total.textContent='СЧЁТ  '+group.total;
+          const total=doc.createElement('strong');total.textContent='СЧЁТ '+group.total+(group.team===3?'':' · УРОН '+(group.bossDamage+bases));
           th.append(total);tr.append(th);
         }
         for(const p of group.rows){
           const row=results.insertRow();
           if(p.id===state.id)row.classList.add('pilot');
           if(!p.hp)row.classList.add('down');
-          for(const value of [p.name,p.score,p.deaths,p.assists,p.teamKills])row.insertCell().textContent=value;
+          for(const value of [p.name,p.score,p.deaths,p.assists,p.teamKills,p.boss?'—':p.bossDamage])row.insertCell().textContent=value;
           row.cells[0].title=p.name;
+        }
+        if(bases){
+          const row=results.insertRow();
+          for(const value of ['Базы','—','—','—','—',bases])row.insertCell().textContent=value;
         }
       }
     }

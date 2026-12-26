@@ -74,9 +74,9 @@
       if (m.launchPlanet != null && m.launchPlanet === pl.id) continue; // own planet
       const owner = m.owner;
       if (owner != null && owner === b.id) continue;                    // own base
-      if (team !== 0 && owner != null) {
+      if (owner != null) {
         const pilot = planes.find((p) => p && p.id === owner);
-        if (pilot && num(pilot.team, 0) === team) continue;             // same team
+        if (pilot && (team ? num(pilot.team, 0) === team : pilot.boss)) continue;             // same team
       }
 
       /* ---- geometry from the defended base ---- */

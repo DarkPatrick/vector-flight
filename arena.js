@@ -309,7 +309,7 @@ function makePlane(world, name, team, bot) {
     vx: 0,
     vy: 0,
     hp: MAX_HP,
-    score: 0, deaths:0, assists:0, teamKills:0, attackers:new Set(),
+    score: 0, bossDamage:0, deaths:0, assists:0, teamKills:0, attackers:new Set(),
     dead: false,
     respawnAt: 0,
     missileId: null,
@@ -520,11 +520,12 @@ function isEnemyPlane(world, a, b) {
 
 function isEnemyOfOwner(world, ownerId, plane) {
   if (ownerId === plane.id) return false;
-  if (!world.teams) return true;
   if(ownerId<0){
     const home=world.planets?.find(b=>b.bases.some(u=>u.id===ownerId));
+    if(home && !home.team && plane.boss)return false;
     return !home?.team || home.team!==plane.team;
   }
+  if (!world.teams) return true;
   const owner = world.planes.find((p) => p.id === ownerId);
   if (!owner) return true; // orphaned missile still detonates
   return owner.team !== plane.team;
@@ -855,6 +856,14 @@ function applyDamage(world, p, amount, killerId, pierce=false) {
   if(protectedNow(world,p)||(!pierce && shields.absorb(p,world.time)))return;
   const source=world.planes.find(q=>q.id===killerId);
   if(source && isEnemyPlane(world,source,p))p.attackers.add(source.id);
+  if(p.boss && source && source!==p)source.bossDamage+=Math.min(p.hp,amount);
+  if(p.boss && killerId<0){
+    const home=world.planets?.find(pl=>pl.bases.some(b=>b.id===killerId));
+    if(home?.team){
+      const totals=world.baseDamage??=[0,0,0];
+      totals[home.team]+=Math.min(p.hp,amount);
+    }
+  }
   p.hp -= amount;
   if (p.hp <= 0) {
     p.hp = 0;
@@ -1151,7 +1160,7 @@ function botThink(world, bot) {
     const enemyDistance=target?relative(bot,target).d:Infinity;
     const crossing=Math.abs(normAngle((target?relative(bot,target).a:bot.a)-r.a)) <
       Math.asin(Math.min(1,(body.r+80)/Math.max(1,r.d))) && enemyDistance>r.d-body.r;
-    const friendly=body.team && bot.team===body.team;
+    const friendly=body.team ? bot.team===body.team : bot.boss;
     const base=!friendly && body.bases.filter(b=>b.hp>0 && relative(bot,b).d<r.d)
       .sort((a,b)=>relative(bot,a).d-relative(bot,b).d)[0];
     const close=r.d<body.r+185;
@@ -1287,6 +1296,7 @@ function substep(world, dt) {
         if(wrecks.has(ship)||wrecks.has(boss))continue;
         wrecks.add(ship);credit.set(ship,boss.id);
         boss.attackers.add(ship.id);
+        ship.bossDamage+=Math.min(boss.hp,MAX_HP);
         boss.hp-=MAX_HP;
         if(boss.hp<=0){wrecks.add(boss);credit.set(boss,ship.id)}
         continue;
@@ -1360,7 +1370,7 @@ function snapshot(world) {
   }
   return {
     time:world.time,viewport:world.viewport,playerId:world.playerId,planets: world.planets || [],
-    finished:world.finished,
+    finished:world.finished,baseDamage:world.baseDamage?.slice(),
     teams: !!world.teams,
     planes: world.planes.map((p) => ({
       id: p.id,
@@ -1380,7 +1390,7 @@ function snapshot(world) {
         : p.speed,
       weapon: p.weapon || 'homing',
       hp: p.hp,
-      score: p.score, deaths:p.deaths, assists:p.assists, teamKills:p.teamKills, grace:Math.max(0,(p.safeUntil||0)-world.time)
+      score: p.score, bossDamage:p.bossDamage, deaths:p.deaths, assists:p.assists, teamKills:p.teamKills, grace:Math.max(0,(p.safeUntil||0)-world.time)
     })),
     tracers:(world.tracers||[]).map(t=>({...t})),
     missiles: world.missiles.map((m) => ({

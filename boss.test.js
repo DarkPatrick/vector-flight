@@ -65,3 +65,44 @@ for(const ram of [true,false]){
  A.step(w,8)
  assert.deepEqual(A.snapshot(w),final)
 }
+
+{
+ const {w,b,p}=duel()
+ b.bot=false
+ const hit=owner=>{
+   w.tracers=[{x:b.x+22,y:b.y,a:Math.PI,owner,gun:true,speed:1500,age:0}]
+   A.step(w,.01)
+ }
+ F.activate(b,0)
+ for(let i=0;i<3;i++)hit(p.id)
+ assert.equal(p.bossDamage,0)
+ hit(p.id)
+ assert.equal(A.snapshot(w).planes[0].bossDamage,2)
+ w.planets=[{team:1,x:5000,y:0,r:100,bases:[{id:-1}]}]
+ hit(-1)
+ assert.equal(A.snapshot(w).baseDamage[1],2)
+ b.hp=77
+ p.x=b.x+12
+ A.step(w,.01)
+ assert.equal(p.bossDamage,79)
+}
+for(const teams of [true,false]){
+ const B=require('./bases'),w=A.create(teams,0)
+ const b=A.addBoss(w)
+ Object.assign(b,{bot:false,x:1300,y:50})
+ const base={id:-1,x:800,y:0,hp:20000,nextFire:0}
+ w.planets=[{id:1,team:0,x:0,y:0,r:800,bases:[base]}]
+ w.missiles=[{owner:b.id,id:33,x:1100,y:0,a:Math.PI,age:0,speed:900,kind:'straight'}]
+ B.tick(w,.01)
+ assert.equal(w.missiles.length,1)
+ assert(!w.tracers?.length)
+ const m={owner:-1,id:34,x:900,y:0,a:0,age:0,speed:555,kind:'homing'}
+ w.missiles=[m]
+ A.step(w,.01)
+ assert.equal(m.turn,0)
+ A.join(w,'pilot',1)
+ Object.assign(w.planes.find(q=>q!==b),{x:1200,y:0})
+ B.tick(w,.01)
+ assert.equal(w.tracers.length,1)
+ assert.equal(w.missiles.length,3)
+}

@@ -133,14 +133,17 @@
   #scores h2{margin:0 0 12px;font-size:17px;font-weight:600;letter-spacing:.04em}
   #scores table{width:100%;border-collapse:collapse;table-layout:fixed;text-align:center}
   #scores th{font-weight:500;color:#96b6cb;font-size:12px;padding:5px 0}
-  #scores tr>*:first-child{width:34%;text-align:left;padding-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #scores tr>*:first-child{width:28%;text-align:left;padding-left:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #scores td{padding:7px 0;border-bottom:1px solid #163042}
   #scores .group th{padding:8px;background:#10293b;color:var(--team);font-weight:700;letter-spacing:.08em}
   #scores .group strong{float:right}
+  #scores td:last-child,#scores th:last-child:not(.group th){color:#ffcf77}
+  #scores tr>*:last-child:not(:first-child){width:15%}
+  @media(max-width:450px){#scores thead th{font-size:9px}#scores .group th{letter-spacing:0;font-size:10px}}
   #scores .pilot{background:#5ef2c012;color:var(--mint);box-shadow:inset 3px 0 var(--mint)}
   #scores tr.down td:first-child{color:#8193a6}
   #touch #statsBtn{position:absolute;pointer-events:auto;bottom:100%;left:92px;font-size:14px}
-  @media(max-width:520px){#scores section{font-size:12px}#scores th{font-size:10px}#scores tr>*:first-child{width:31%}}
+  @media(max-width:520px){#scores section{font-size:12px}#scores th{font-size:10px}#scores tr>*:first-child{width:26%}}
   @media(max-height:570px){#scores td,#scores .group th{padding-block:2px}#scores section{font-size:11px;padding:8px}#scores h2{display:none}}
 </style>
 </head>
@@ -185,7 +188,7 @@
       <button id="offline" type="submit">НАЧАТЬ ПОЛЁТ</button>
     </form>
     <p class="help"><b>W / S</b> тяга и тормоз · <b>A / D</b> поворот<br>
-    Бой завершится, когда будет уничтожен нейтральный босс <b>ТИТАН</b>.<br>
+    Бой завершится после уничтожения <b>ТИТАНА</b>. В таблице Tab указан урон по нему.<br>
     <b>F</b> щит · <b>Q</b> ракета · <b>Пробел</b> пуск · <b>G</b> пулемёт (держать)<br>
     <b>Tab</b> статистика боя · Повторный выстрел или смена оружия взрывает ракету с наведением.<br>
     Пулемёт · цельтесь в кружок по кораблю или квадрат по ракете. Когда метка позеленеет, можно стрелять.<br>
@@ -198,7 +201,7 @@
 <button id="exit" class="hidden" type="button">ВЫХОД</button>
 
 <aside id="scores" hidden><section><h2 id="scoreTitle">Статистика боя</h2><p hidden id="finalInfo"></p>
-<table><thead><tr><th>Пилот</th><th>Убийства</th><th>Смерти</th><th>Ассисты</th><th title="Убито союзников">Свои</th></tr></thead><tbody id="results"></tbody></table>
+<table><thead><tr><th>Пилот</th><th>Убийства</th><th>Смерти</th><th>Ассисты</th><th title="Убито союзников">Свои</th><th title="Урон по Титану">Урон</th></tr></thead><tbody id="results"></tbody></table>
 <button id="finishBtn" type="button" hidden>В меню</button></section></aside>
 <div id="touch" class="hidden">
   <button type="button" id="statsBtn" aria-label="Статистика боя">Tab</button>

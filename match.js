@@ -39,6 +39,8 @@
    * Scoreboard rows. snapshot.planes is never reordered or filtered in place:
    * the sort runs on a copy and every entry stays the original plane
    * reference (dead and bots included). total is the sum of score only.
+   * bossDamage is the sum of num(p.bossDamage) over the same included pilots
+   * (a missing value reads as zero); it never feeds the sort.
    * Team mode splits into teams 1 then 2; FFA keeps every plane in one group.
    */
   function groups(snapshot) {
@@ -50,14 +52,16 @@
     for (const team of teams) {
       const rows = [];
       let total = 0;
+      let bossDamage = 0;
       for (const p of src) {
         if (!p) continue;
         if (teamMode && p.team !== team) continue;
         rows.push(p);
         total += num(p.score);
+        bossDamage += num(p.bossDamage);
       }
       rows.sort(byStanding);
-      out.push({ team: team, total: total, rows: rows });
+      out.push({ team: team, total: total, bossDamage: bossDamage, rows: rows });
     }
     return out;
   }

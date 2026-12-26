@@ -196,7 +196,7 @@
     let bestD = Infinity;
     for (const p of w.planes) {
       if (!p || p.dead || p.hp <= 0) continue;
-      if(w.time<p.safeUntil || (pl.team && pl.team===p.team))continue;
+      if(w.time<p.safeUntil || (pl.team ? pl.team===p.team : p.boss))continue;
       const r = rel(base, p);
       if (r.d > BASE_RANGE || r.d >= bestD) continue;
       if (Math.cos(r.a-rel(base,pl).a)>0) continue; // far hemisphere: shot would cross the planet
