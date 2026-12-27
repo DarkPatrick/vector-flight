@@ -719,7 +719,7 @@
         }else if(!q.hp || q.grace>0 || (!q.boss && teamColor(snap,id,q)!==COLORS.enemy))continue;
         const now=project(cam,q);
         if(!visible(now))continue;
-        const aim=window.VectorGunSight.lead(me,q,planet);
+        const aim=window.VectorGunSight.lead(me,q,planet,snap);
         if(!aim)continue;
         const mark=project(cam,aim);
         const delta=Math.abs(Math.atan2(Math.sin(mark.bearing-course),Math.cos(mark.bearing-course)));
@@ -770,7 +770,7 @@
     }
     ctx.restore();
     if(straight){
-      const aim = project(me,lock.aim);
+      const aim = project(me,lock.marker||lock.aim);
       const course = me.a - me.frame;
       const radius = aim.d;
       const x = radius*Math.cos(aim.bearing), y=radius*Math.sin(aim.bearing);

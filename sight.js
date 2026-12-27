@@ -197,7 +197,7 @@
    * path anywhere before intercept. Each moving body gets its own scratch
    * point so the target position survives the ally loop.
    */
-  function shotClear(snapshot, self, target, t) {
+  function shotClear(snapshot, self, target, t, solution) {
     var sx = num(self.x, 0), sy = num(self.y, 0), sa = num(self.a, 0);
 
     var allies = [];
@@ -212,13 +212,14 @@
       }
     }
 
+    const friendly=solution&&allies.map(p=>arena.predict(snapshot,p));
     var steps = Math.ceil((STRAIGHT_SPEED * t) / PATH_STEP);
     if (steps < 1) steps = 1;
     if (steps > 600) steps = 600;
     var dt = t / steps;
 
     const launch=rounds.launch(self,STRAIGHT_SPEED);
-    var m = { x:sx,y:sy,a:launch.a,initial:launch.speed,aim:moveAt(target,t,{}) };
+    var m = { x:sx,y:sy,a:launch.a,initial:launch.speed,aim:solution?.aim||moveAt(target,t,{}) };
     var q = { x: 0, y: 0 };
     var ally = { x: 0, y: 0 };
     var hit = false;
@@ -228,27 +229,27 @@
       if(s>0)arena.flyStraight(m,dt,snapshot.planets);
       for(const b of snapshot.planets||[]){
         if(!b.dead && b.shield>0 && arena.relative(m,b).d<=b.r+(b.margin||52))return false;
-        if(!b.dead && arena.relative(m,b).d<(b.extent||b.r)+30 && (terrain.solid(b,m) || b.bases.some(u=>u.hp>0&&arena.relative(m,u).d<=26)))return false;
+        if(!b.dead && arena.relative(m,b).d<(b.extent||b.r)+30 && (terrain.solid(b,m) || b.bases?.some(u=>u.hp>0&&arena.relative(m,u).d<=26)))return false;
       }
 
-      moveAt(target, tt, q);
+      if(solution)q=solution.path(tt);else moveAt(target, tt, q);
       if (within(arcDist(m.x, m.y, q.x, q.y), MISS_RADIUS)) hit = true;
 
       for (var k = 0; k < allies.length; k++) {
-        moveAt(allies[k], tt, ally);
+        if(friendly)ally=friendly[k](tt);else moveAt(allies[k], tt, ally);
         if (within(arcDist(m.x, m.y, ally.x, ally.y), ALLY_RADIUS)) return false;
       }
     }
     return hit;
   }
 
-  function canFire(snapshot, self, selfId, target, t) {
+  function canFire(snapshot, self, selfId, target, t, solution) {
     if (num(self.cooldown, 0) > 0) return false; // missing cooldown is 0
     var missiles = Array.isArray(snapshot.missiles) ? snapshot.missiles : [];
     for (var i = 0; i < missiles.length; i++) {
       if (missiles[i] && missiles[i].owner === selfId) return false;
     }
-    return shotClear(snapshot, self, target, t);
+    return shotClear(snapshot, self, target, t, solution);
   }
 
   /* ---------------------------------------------------------------- */
@@ -296,6 +297,13 @@
     if (!cand) return null;
     var target = cand.plane;
 
+    if(snapshot.planets?.length){
+      const sol=arena.ballistic(snapshot,self,target);
+      const marker={x:sx,y:sy};
+      arena.advance(marker,sol.d,sol.nose);
+      return {id:target.id,aim:sol.aim,marker,time:sol.t,distance:sol.d,
+        fire:!launchOnly&&canFire(snapshot,self,selfId,target,sol.t,sol)};
+    }
     var hit = solveIntercept(sx, sy, target, rounds.launch(self,STRAIGHT_SPEED).speed);
     if (!hit) {
       return {

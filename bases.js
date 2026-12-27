@@ -207,16 +207,14 @@
   }
 
   /** projected intercept point for a straight salvo */
-  function leadPoint(base, target, speed) {
+  function leadPoint(base, target, speed, w) {
+    const path=arena.predict(w,target);
     const p = { x: target.x, y: target.y, a: target.a, vx: target.vx || 0, vy: target.vy || 0 };
     let t = 0;
     for (let i = 0; i < 3; i++) {
       const d=rel(base,p).d;
       t=Math.min(1.8,speed===STRAIGHT_SPEED?rounds.flightTime(d,.53*speed,speed):d/speed);
-      p.x = target.x; p.y = target.y; p.a = target.a;
-      p.vx = target.vx || 0; p.vy = target.vy || 0;
-      const sp = Math.hypot(p.vx, p.vy);
-      if (sp > 1) arena.advance(p, target.kind?rounds.forecast(target,t):sp*t, Math.atan2(p.vy, p.vx));
+      Object.assign(p,path(t));
     }
     return p;
   }
@@ -233,7 +231,7 @@
     const muzzle=offset(base.x,base.y,10,rel(base,pl).a+Math.PI);
     if (!Array.isArray(w.missiles)) w.missiles = [];
     const direct = rel(muzzle, target);
-    const lead = leadPoint(base, target, STRAIGHT_SPEED);
+    const lead = leadPoint(base, target, STRAIGHT_SPEED,w);
     const leadRel = rel(muzzle, lead);
     const straight = !!target.kind || predictable(base, target, direct.a, leadRel.a, direct.d);
     const kind = straight ? 'straight' : 'homing';
@@ -275,7 +273,7 @@
         if(!target)continue;
         if(now+1e-9>=(base.nextGun||0)){
           const tube=offset(base.x,base.y,29,rel(base,pl).a+Math.PI);
-          const aim=leadPoint(tube,target,1400);
+          const aim=leadPoint(tube,target,1400,w);
           (w.tracers??=[]).push({...tube,gun:true,owner:base.id,launchPlanet:pl.id,
             a:rel(tube,aim).a,age:0,speed:1400});
           base.nextGun=(base.nextGun>now-dt?base.nextGun:now)+arena.GUN_INTERVAL;

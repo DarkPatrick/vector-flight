@@ -3,7 +3,7 @@
 /**
  * ordnance.js — straight missile course trim and one-way planet shields.
  *
- * Exports: steer, blocked, launch, distance, aim
+ * Exports: steer, blocked, launch, distance, aim, trajectory
  *
  * No module state, no clock, no arena access and no allocation. Every bit of
  * persistence lives on the caller's objects, so both functions stay reentrant
@@ -199,7 +199,91 @@
     return distance(m.initial,m.peak,age+t)-distance(m.initial,m.peak,age);
   }
 
-  const api = { flightTime, forecast, steer: steer, blocked: blocked, launch: launch, distance: distance, aim: aim };
+  // The spherical arena supplies distance and bearing. Flat adapters supply a delta.
+  function mix(A, lo, hi, f) {
+    if (A && typeof A.relative === 'function' && typeof A.advance === 'function') {
+      const from = { x: lo.x, y: lo.y };
+      const to = { x: hi.x, y: hi.y };
+      const off = A.relative(from, to);
+      if (off && typeof off === 'object') {
+        if(Number.isFinite(off.d))return A.advance(from,off.d*f,off.a);
+        const ox = Number(off.x);
+        const oy = Number(off.y);
+        if (isFinite(ox) && isFinite(oy)) {
+          const out = A.advance(from, off, f);
+          if (out && typeof out === 'object') {
+            const x = Number(out.x);
+            const y = Number(out.y);
+            if (isFinite(x) && isFinite(y)) return { x: x, y: y };
+          }
+        }
+      }
+    }
+    return { x: lo.x + (hi.x - lo.x) * f, y: lo.y + (hi.y - lo.y) * f };
+  }
+
+  /**
+   * Lazy sampled trajectory for one entity.
+   *
+   * trajectory clones `entity` shallowly and returns at(t) for t >= 0. The
+   * clone is advanced by integrate(clone, step) — a fixed, caller supplied
+   * step — only as far as the query demands: at(t) integrates exactly
+   * ceil(t / step) times, so nothing runs at construction, t = 0 integrates
+   * nothing, and an exact multiple t = k * step lands on sample k with
+   * fraction 0 rather than overshooting into sample k + 1.
+   *
+   * Every sample is stored as a fresh {x, y} copy, so whatever integrate does
+   * to the clone afterwards cannot reach an earlier sample, and every at()
+   * hands back a brand new object: mutating a returned point never touches
+   * the cache, the clone or a previously returned point.
+   *
+   * Samples accumulate in arrival order, so repeated and out-of-order queries
+   * are served from cache with zero extra integration and never restart from
+   * zero.
+   *
+   * A missing or non-positive step, or a missing integrate, degrades to the
+   * initial point instead of spinning; negative or non-finite t reads as 0.
+   */
+  function trajectory(entity, step, integrate, A) {
+    const src = (entity && typeof entity === 'object') ? entity : {};
+    const clone = { ...src };
+    const h = num(step, 0);
+    const run = typeof integrate === 'function' ? integrate : null;
+    const adapter = (A && typeof A === 'object') ? A : null;
+
+    const points = [{ x: num(clone.x, 0), y: num(clone.y, 0) }];
+
+    function sample(k) {
+      while (points.length <= k && run && h > 0) {
+        run(clone, h);
+        points.push({ x: num(clone.x, 0), y: num(clone.y, 0) });
+      }
+      return points[k < points.length ? k : points.length - 1];
+    }
+
+    function at(t) {
+      const time = num(t, 0);
+      if (!(time > 0) || !(h > 0) || !run) {
+        return { x: points[0].x, y: points[0].y };
+      }
+
+      // fp guard: an exact multiple must not land an ulp below its index.
+      let q = time / h;
+      const near = Math.round(q);
+      if (near >= 0 && Math.abs(q - near) <= 1e-9 * Math.max(1, Math.abs(near))) q = near;
+
+      const k = Math.floor(q);
+      const f = q - k;
+      const lo = sample(k);
+      if (!(f > 0)) return { x: lo.x, y: lo.y };
+
+      return mix(adapter, lo, sample(k + 1), f);
+    }
+
+    return at;
+  }
+
+  const api = { flightTime, forecast, steer, blocked, launch, distance, aim, trajectory };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof window !== 'undefined') window.VectorOrdnance = api;

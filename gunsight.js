@@ -3,14 +3,16 @@
   // Great-circle distance to a constant-velocity target changes more slowly
   // than the tracer travels, so there is at most one intercept.
   const rounds=typeof module==='object'?require('./ordnance'):window.VectorOrdnance;
-  function lead(from,target,A){
+  function lead(from,target,A,world){
+    const path=world?.planets?.length&&A.predict(world,target);
     const speed=target.kind?target.speed:Math.hypot(target.vx||0,target.vy||0);
     const bearing=target.kind?target.a:Math.atan2(target.vy||0,target.vx||0);
     const point={},vx=(from.vx||0)*.25,vy=(from.vy||0)*.25;
     function gap(t){
       point.x=target.x;point.y=target.y;
       const travel=target.kind?rounds.forecast(target,t):speed*t;
-      if(speed)A.advance(point,travel,bearing);
+      if(path)Object.assign(point,path(t));
+      else if(speed)A.advance(point,travel,bearing);
       const r=A.relative(from,point);
       const x=r.d*Math.cos(r.a)-vx*t,y=r.d*Math.sin(r.a)-vy*t;
       point.course=Math.atan2(y,x);
