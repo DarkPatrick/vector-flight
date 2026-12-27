@@ -3,7 +3,7 @@
 /**
  * ordnance.js — straight missile course trim and one-way planet shields.
  *
- * Exports: steer, blocked, launch, distance
+ * Exports: steer, blocked, launch, distance, aim
  *
  * No module state, no clock, no arena access and no allocation. Every bit of
  * persistence lives on the caller's objects, so both functions stay reentrant
@@ -138,6 +138,38 @@
   }
 
   /**
+   * Nose heading that makes launch travel along `bearing` despite inherited
+   * velocity.
+   *
+   * The inherited carry is recovered by asking launch for the vector it would
+   * produce at heading `bearing` — reusing the existing inherited cap instead
+   * of recomputing it — and reading the signed transverse component off the
+   * result: speed * sin(a - bearing). The aim component (peak * .53) has to
+   * cancel that component, so the nose is offset by
+   * -asin(transverse / (peak * .53)).
+   *
+   * launch caps the inherited vector at peak * .30, so the asin argument stays
+   * inside [-1, 1] and the heading is always finite. p is never mutated (the
+   * heading override goes into a copy); a non-positive or non-finite peak
+   * yields the bare bearing.
+   */
+  function aim(p, peak, bearing) {
+    const want = num(bearing, 0);
+    const pk = num(peak, 0);
+    if (!(pk > 0)) return want;
+
+    const src = (p && typeof p === 'object') ? p : {};
+    const r = launch({ ...src, a: want }, pk, false);
+    const transverse = r.speed * Math.sin(r.a - want);
+
+    let k = transverse / (pk * .53);
+    if (k > 1) k = 1;
+    else if (k < -1) k = -1;
+
+    return want - Math.asin(k);
+  }
+
+  /**
    * Distance covered by a motor that ramps linearly from initial to peak.
    *
    * Speed climbs linearly from initial to peak over RAMP seconds and then
@@ -167,7 +199,7 @@
     return distance(m.initial,m.peak,age+t)-distance(m.initial,m.peak,age);
   }
 
-  const api = { flightTime, forecast, steer: steer, blocked: blocked, launch: launch, distance: distance };
+  const api = { flightTime, forecast, steer: steer, blocked: blocked, launch: launch, distance: distance, aim: aim };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof window !== 'undefined') window.VectorOrdnance = api;

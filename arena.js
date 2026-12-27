@@ -1005,14 +1005,14 @@ function overshooting(bot, px, py, d, range) {
 }
 
 /** allies sitting in the bot's firing lane (lateral offset inside the blast) */
-function allyInFiringLane(world, bot, range) {
+function allyInFiringLane(world, bot, range,course=bot.a) {
   for (const p of world.planes) {
     if (p.id === bot.id || p.dead || p.hp <= 0) continue;
     if (isEnemyPlane(world, bot, p)) continue; // allies only
     sphereRel(bot.x, bot.y, p.x, p.y);
     const d = _rd;
     if (d < 1 || d > range) continue;
-    const off = Math.abs(normAngle(_ra - bot.a));
+    const off = Math.abs(normAngle(_ra - course));
     if (off < 0.6 && d * Math.sin(off) <= SPLASH_RADIUS + DIRECT_HIT_RADIUS) return true;
   }
   return false;
@@ -1122,6 +1122,28 @@ function deployBoss(world,boss){
   boss.speed=500;boss.vx=500*Math.cos(boss.a);boss.vy=500*Math.sin(boss.a);
 }
 
+function gunLead(bot,target){
+  const sight=typeof module==='object'?require('./gunsight'):window.VectorGunSight;
+  return sight.lead(bot,target,api);
+}
+
+// Iterate both flight time and muzzle direction: the inherited velocity
+// along the eventual shot changes as the pilot turns to compensate.
+function firingSolution(bot,target){
+  const speed=botSpeed(target),peak=STRAIGHT_MISSILE_SPEED;
+  const point={x:target.x,y:target.y};
+  let bearing=relative(bot,point),nose=ordnance.aim(bot,peak,bearing.a);
+  for(let i=0;speed>1 && i<4;i++){
+    const launch=ordnance.launch({a:nose,vx:bot.vx,vy:bot.vy},peak);
+    const t=Math.min(1.4,ordnance.flightTime(bearing.d,launch.speed,peak));
+    point.x=target.x;point.y=target.y;
+    advance(point,speed*t,Math.atan2(target.vy,target.vx));
+    bearing=relative(bot,point);
+    nose=ordnance.aim(bot,peak,bearing.a);
+  }
+  return {nose,d:bearing.d};
+}
+
 function patrol(world,bot,home,k){
   const r=relative(bot,home),height=r.d-home.r;
   if(bot.homeId!==home.id){
@@ -1134,10 +1156,10 @@ function patrol(world,bot,home,k){
   let course=r.a+(bot.orbitSign||1)*(Math.PI/2-correction);
   const target=nearestEnemyTo(world,bot.x,bot.y,bot.id,820);
   if(target){
-    const enemy=relative(bot,target);
-    const error=Math.abs(normAngle(enemy.a-bot.a));
+    const enemy=firingSolution(bot,target);
+    const error=Math.abs(normAngle(enemy.nose-bot.a));
     if(height>270 && height<500 && relative(target,home).d<home.r+670){
-      course+=Math.max(-.38,Math.min(.38,normAngle(enemy.a-course)));
+      course+=Math.max(-.38,Math.min(.38,normAngle(enemy.nose-course)));
     }
     if(error<.65 && height>210){
       bot.weapon=error<.1?'straight':'homing';
@@ -1164,16 +1186,29 @@ function botThink(world, bot) {
   for (const m of world.missiles) {
     if (m.owner === bot.id) continue;
     const r = relative(bot,m);
-    if (r.d > 520) continue;
-    const angle = m.a - relative(m,bot).a + r.a + Math.PI;
-    const vx = m.speed*Math.cos(angle)-bot.vx, vy = m.speed*Math.sin(angle)-bot.vy;
-    const rx = r.d*Math.cos(r.a), ry = r.d*Math.sin(r.a);
-    const t = -(vx*rx + vy*ry)/(vx*vx+vy*vy || 1);
-    if (t <= 0 || t >= earliest) continue;
-    const side = vx*ry - vy*rx;
-    if (Math.hypot(rx+t*vx,ry+t*vy) > (m.kind==='straight'?85:170)) continue;
-    earliest = t;
-    const normal = Math.atan2(vy,vx) + Math.PI/2;
+    const horizon=Math.min(.75,(m.fuse??MISSILE_LIFETIME)-(m.age||0));
+    if(horizon<=0 || r.d>ordnance.forecast(m,horizon)+bot.speed*horizon+170)continue;
+    const angle=m.a-relative(m,bot).a+r.a+Math.PI;
+    const rx=r.d*Math.cos(r.a),ry=r.d*Math.sin(r.a);
+    // Find closest approach inside each swept segment, including the ramp.
+    let x=rx,y=ry,miss=r.d,t=0,vx=0,vy=0,side=0;
+    const steps=Math.ceil(horizon/.05);
+    for(let i=1;i<=steps;i++){
+      const end=horizon*i/steps,travel=ordnance.forecast(m,end);
+      const nx=rx+travel*Math.cos(angle)-bot.vx*end;
+      const ny=ry+travel*Math.sin(angle)-bot.vy*end;
+      const dx=nx-x,dy=ny-y;
+      const u=Math.max(0,Math.min(1,-(x*dx+y*dy)/(dx*dx+dy*dy||1)));
+      const gap=Math.hypot(x+dx*u,y+dy*u);
+      if(gap<miss){
+        miss=gap;t=horizon*(i-1+u)/steps;
+        vx=dx;vy=dy;side=dx*y-dy*x;
+      }
+      x=nx;y=ny;
+    }
+    if(t<=0||t>=earliest||miss>(m.kind==='homing'?170:85))continue;
+    earliest=t;
+    const normal=Math.atan2(vy,vx)+Math.PI/2;
     dodge = normal + ((Math.abs(side)<1 ? Math.cos(normal-bot.a)<0 : side>0) ? Math.PI : 0);
   }
   if(earliest<.36 && world.time>=(bot.ready||0))k.field=true;
@@ -1221,8 +1256,9 @@ function botThink(world, bot) {
     const close=r.d<body.r+185;
     if(!close && !crossing && (!base || enemyDistance<r.d))continue;
     const bearing=base?relative(bot,base).a:r.a;
-    const aim=normAngle(bearing-bot.a);
-    if(!friendly && bot.missileId==null && Math.abs(aim)<0.08 && !allyInFiringLane(world,bot,r.d)){
+    const peak=body.shield>0?MISSILE_SPEED/2:STRAIGHT_MISSILE_SPEED;
+    const aim=normAngle(ordnance.aim(bot,peak,bearing)-bot.a);
+    if(!friendly && bot.missileId==null && Math.abs(aim)<0.08 && !allyInFiringLane(world,bot,r.d,ordnance.launch(bot,peak).a)){
       bot.weapon=body.shield>0?'planetary':'straight'; k.fire=true;
     }
     const turn=close||friendly?normAngle(r.a+(normAngle(bot.a-r.a)>=0?1:-1)*1.95-bot.a):aim;
@@ -1236,24 +1272,12 @@ function botThink(world, bot) {
     return k;
   }
 
-  // lead: project the target forward along its own velocity
-  const tsp = botSpeed(target);
-  const proj = {
-    x: target.x, y: target.y, a: target.a,
-    vx: target.vx || 0, vy: target.vy || 0
-  };
-  // Iterate flight time for a moving target on the sphere.
-  if (tsp > 1) {
-    for (let i=0;i<3;i++) {
-      const t = Math.min(1.3,ordnance.flightTime(relative(bot,proj).d,ordnance.launch(bot,STRAIGHT_MISSILE_SPEED).speed,STRAIGHT_MISSILE_SPEED));
-      Object.assign(proj,{x:target.x,y:target.y,a:target.a,vx:target.vx,vy:target.vy});
-      advance(proj,tsp*t,Math.atan2(target.vy,target.vx));
-    }
-  }
-
-  sphereRel(bot.x, bot.y, proj.x, proj.y);
-  const d = _rd;
-  const diff = normAngle(_ra - bot.a);
+  const shot=firingSolution(bot,target),d=shot.d;
+  const reloading=!bot.boss && (bot.missileId!=null||world.time<bot.nextLaunch);
+  const mark=reloading&&d<900&&gunLead(bot,target);
+  const homing=d>=700;
+  const nose=homing?ordnance.aim(bot,MISSILE_SPEED,relative(bot,target).a):shot.nose;
+  const diff=normAngle((mark?relative(bot,mark).a:nose)-bot.a);
 
   if (diff > 0.05) k.right = true;
   else if (diff < -0.05) k.left = true;
@@ -1276,7 +1300,7 @@ function botThink(world, bot) {
   }
 
   // Briefly wait for an ally to clear the lane, then flank instead of stalling.
-  const blocked = d < 820 && Math.abs(diff) < 0.6 && allyInFiringLane(world,bot,d+110);
+  const blocked = d < 820 && Math.abs(diff) < 0.6 && allyInFiringLane(world,bot,d+110,ordnance.launch(bot,bot.weapon==="straight"?STRAIGHT_MISSILE_SPEED:MISSILE_SPEED).a);
   if (blocked) {
     if (bot.blockedSince == null) bot.blockedSince = world.time;
     if (world.time - bot.blockedSince > 2) {
@@ -1386,11 +1410,14 @@ function substep(world, dt) {
     if (p.dead) continue;
     handleWeapons(world, p);
     if(protectedNow(world,p)||world.time+1e-9<(p.nextGun||0))continue;
-    const firing=p.bot ? !allyInFiringLane(world,p,900) &&
+    const firing=p.bot ? !allyInFiringLane(world,p,900,ordnance.launch(p,1400,true).a) &&
       [...world.missiles,...world.planes].some(q=>{
         if(q.dead||(q.kind?!isEnemyOfOwner(world,q.owner,p):!isEnemyPlane(world,p,q)))return false;
         const r=relative(p,q);
-        return r.d<900 && Math.abs(normAngle(r.a-p.a))<.055;
+        if(r.d>=900||Math.abs(normAngle(r.a-p.a))>1.3)return false;
+        const mark=gunLead(p,q);
+        if(!mark||q.kind&&mark.t>(q.fuse??MISSILE_LIFETIME)-q.age)return false;
+        return Math.abs(normAngle(relative(p,mark).a-p.a))<Math.max(.018,Math.atan2(q.kind?8:12,r.d));
       }) : p.keys.gun;
     if(firing){
       (world.tracers??=[]).push({gun:true,owner:p.id,x:p.x,y:p.y,age:0,...ordnance.launch(p,1400,true)});
